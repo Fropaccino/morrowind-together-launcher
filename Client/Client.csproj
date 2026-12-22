@@ -1,0 +1,31 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- WinForms via FrameworkReference so it also builds with SDKs that lack the WindowsDesktop SDK. -->
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <AssemblyName>Morrowind Together Launcher</AssemblyName>
+    <RootNamespace>TesVoice</RootNamespace>
+    <ApplicationIcon>app.ico</ApplicationIcon>
+    <Product>Morrowind Together</Product>
+    <!-- Bump this for every launcher release: the server makes players update to the version it hands out. -->
+    <Version>1.9.1</Version>
+    <!-- Server address a fresh install starts with. Pass -p:DefaultServerHost=... to set it; it isn't kept in the source. -->
+    <DefaultServerHost></DefaultServerHost>
+  </PropertyGroup>
+  <ItemGroup>
+    <AssemblyMetadata Include="DefaultServerHost" Value="$(DefaultServerHost)" />
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
+    <Using Include="System.Windows.Forms" />
+    <Using Include="System.Drawing" />
+    <Compile Include="../Shared/*.cs" />
+    <EmbeddedResource Include="app.ico" LogicalName="app.ico" />
+    <EmbeddedResource Include="addon/**/*" LogicalName="addon/%(RecursiveDir)%(Filename)%(Extension)" />
+    <PackageReference Include="NAudio" Version="2.2.1" />
+    <PackageReference Include="Concentus" Version="2.2.2" />
+    <PackageReference Include="System.IO.Hashing" Version="8.0.0" />
+    <PackageReference Include="SharpCompress" Version="0.50.12" />
+  </ItemGroup>
+</Project>
