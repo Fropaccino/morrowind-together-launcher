@@ -39,3 +39,7 @@ The server side (voice relay, server window and server scripts) isn't part of th
 ## Libraries
 
 [NAudio](https://github.com/naudio/NAudio), [Concentus](https://github.com/lostromb/concentus), [SharpCompress](https://github.com/adamhathcock/sharpcompress) and System.IO.Hashing, all from NuGet.
+
+## License
+
+Copyright (C) 2026 Fropaccino. Licensed under the [GNU General Public License v3.0](LICENSE). The libraries above keep their own licenses.
