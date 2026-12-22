@@ -13,16 +13,33 @@ namespace TesVoice;
 /// <summary>Talks to the relay's sign-in service (Discord login, character list, Play authorisation).</summary>
 public sealed class AuthClient
 {
-    readonly HttpClient http = new() { Timeout = TimeSpan.FromSeconds(15) };
+    readonly HttpClient http;
     readonly string baseUrl;
-    public AuthClient(string host, int port)
+
+    /// <summary>The server answered, but isn't the one this launcher knows at that address.</summary>
+    public bool WrongIdentity { get; private set; }
+
+    /// <summary>
+    /// Always HTTPS. The server's certificate is its own, not from a certificate authority, so checkPin gets
+    /// the SHA-256 of its public key and says if that's the server we know.
+    /// </summary>
+    public AuthClient(string host, int port, Func<string, bool> checkPin)
     {
-        baseUrl = $"http://{host}:{port}";
+        baseUrl = $"https://{host}:{port}";
+        var handler = new SocketsHttpHandler { PooledConnectionLifetime = TimeSpan.FromMinutes(5), AllowAutoRedirect = false };
+        handler.SslOptions.RemoteCertificateValidationCallback = (_, cert, _, _) =>
+        {
+            if (cert == null) return false;
+            using var c = new System.Security.Cryptography.X509Certificates.X509Certificate2(cert);
+            var pin = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(c.PublicKey.ExportSubjectPublicKeyInfo()));
+            bool ok = checkPin(pin);
+            WrongIdentity = !ok;
+            return ok;
+        };
+        http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(15) };
         http.DefaultRequestHeaders.Add("X-Launcher-Version", LauncherUpdater.Current.ToString());
         http.DefaultRequestHeaders.Add("X-Launcher-Hash", LauncherUpdater.OwnHash);
     }
-
-    public string BaseUrl => baseUrl;
 
     public record ServerConfig(bool Enabled, string DiscordClientId, string RedirectUri, string Scope, string? LauncherHash = null);
     public record Me(string DiscordName, List<string> Characters);
@@ -848,81 +865,6 @@ public static class BookartFix
             var rel = name.Substring(8);
             if (rel.Length == 0 || rel.Contains("..")) continue;
             yield return (rel, dataStart + recs[i].Offset, recs[i].Size);
-        }
-    }
-}
-
-/// <summary>
-/// Keeps the launcher on the version the server hands out (/api/launcher): downloads it next to this
-/// exe, swaps the files (a running exe can be renamed on Windows) and restarts.
-/// </summary>
-public static class LauncherUpdater
-{
-    public static Version Current => typeof(LauncherUpdater).Assembly.GetName().Version ?? new Version(0, 0);
-
-    static string ExePath => Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "Morrowind Together Launcher.exe");
-
-    /// <summary>Remove the previous exe left behind by an update.</summary>
-    public static void CleanUp()
-    {
-        var old = ExePath + ".old";
-        for (int i = 0; i < 10 && File.Exists(old); i++)
-        {
-            try { File.Delete(old); } catch { Thread.Sleep(300); }
-        }
-    }
-
-    static string? ownHash;
-    /// <summary>SHA-256 of this exe; the server compares it with the launcher it hands out.</summary>
-    public static string OwnHash
-    {
-        get
-        {
-            if (ownHash != null) return ownHash;
-            try { using var f = File.OpenRead(ExePath); ownHash = Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(f)); }
-            catch { ownHash = ""; }
-            return ownHash;
-        }
-    }
-
-    public static bool NeedsUpdate(string? serverHash) =>
-        !string.IsNullOrEmpty(serverHash) && !string.IsNullOrEmpty(OwnHash) && !string.Equals(serverHash, OwnHash, StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>Download and install the server's launcher, then start it. Returns an error, or null after restarting.</summary>
-    public static async Task<string?> Update(string baseUrl, IProgress<int> progress)
-    {
-        var exe = ExePath;
-        var download = exe + ".download";
-        try
-        {
-            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(10) };
-            using var resp = await http.GetAsync(baseUrl + "/api/launcher", HttpCompletionOption.ResponseHeadersRead);
-            if (!resp.IsSuccessStatusCode) return $"The server couldn't send the update ({(int)resp.StatusCode}).";
-            var total = resp.Content.Headers.ContentLength ?? 0;
-            await using (var src = await resp.Content.ReadAsStreamAsync())
-            await using (var dst = File.Create(download))
-            {
-                var buf = new byte[81920];
-                long done = 0; int n, lastPct = -1;
-                while ((n = await src.ReadAsync(buf)) > 0)
-                {
-                    await dst.WriteAsync(buf.AsMemory(0, n));
-                    done += n;
-                    int pct = total > 0 ? (int)(done * 100 / total) : 0;
-                    if (pct != lastPct) { progress.Report(pct); lastPct = pct; }
-                }
-            }
-            if (new FileInfo(download).Length < 1_000_000) { File.Delete(download); return "The update download was incomplete."; }
-            File.Move(exe, exe + ".old", true);
-            try { File.Move(download, exe, true); }
-            catch { File.Move(exe + ".old", exe, true); throw; }
-            Process.Start(new ProcessStartInfo(exe) { UseShellExecute = true, WorkingDirectory = AppContext.BaseDirectory });
-            return null;
-        }
-        catch (Exception ex)
-        {
-            try { if (File.Exists(download)) File.Delete(download); } catch { }
-            return "Couldn't update the launcher: " + ex.Message;
         }
     }
 }

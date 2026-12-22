@@ -23,9 +23,32 @@ public class Settings
     public string DownloadWatchFolder { get; set; } = ""; // Get mods: watched instead of Downloads when set
     public Dictionary<string, string> CrcCache { get; set; } = new();
 
+    /// <summary>Servers this launcher has connected to: "host:port" and the SHA-256 of their public key.</summary>
+    public Dictionary<string, string> ServerPins { get; set; } = new();
+
+    /// <summary>
+    /// Is this the server we know? The built-in server must have the key set with -p:DefaultServerPin=... when
+    /// building. Any other address is remembered the first time, and must have the same key from then on.
+    /// </summary>
+    public bool CheckPin(string host, int port, string pin)
+    {
+        var builtIn = BuildValue("DefaultServerPin");
+        if (builtIn != "")
+        {
+            if (pin.Equals(builtIn, StringComparison.OrdinalIgnoreCase)) return true;
+            if (host.Equals(BuiltInServerHost, StringComparison.OrdinalIgnoreCase)) return false;
+        }
+        var key = $"{host.ToLowerInvariant()}:{port}";
+        if (ServerPins.TryGetValue(key, out var known)) return pin.Equals(known, StringComparison.OrdinalIgnoreCase);
+        ServerPins = new(ServerPins) { [key] = pin }; // a new dictionary: this runs on a network thread
+        return true;
+    }
+
     /// <summary>The server a fresh install points at: set with -p:DefaultServerHost=... when building, blank otherwise.</summary>
-    static string BuiltInServerHost => typeof(Settings).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-        .FirstOrDefault(a => a.Key == "DefaultServerHost")?.Value ?? "";
+    static string BuiltInServerHost => BuildValue("DefaultServerHost");
+
+    static string BuildValue(string key) => typeof(Settings).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
+        .FirstOrDefault(a => a.Key == key)?.Value ?? "";
 
     static string PathOnDisk => Path.Combine(AppContext.BaseDirectory, "settings.json");
     static readonly JsonSerializerOptions Opts = new() { WriteIndented = true };

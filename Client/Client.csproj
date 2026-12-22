@@ -10,13 +10,16 @@
     <RootNamespace>TesVoice</RootNamespace>
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Product>Morrowind Together</Product>
-    <!-- Bump this for every launcher release: the server makes players update to the version it hands out. -->
-    <Version>1.9.1</Version>
+    <!-- Bump this for every launcher release: see "Releasing" in the README. -->
+    <Version>1.9.2</Version>
     <!-- Server address a fresh install starts with. Pass -p:DefaultServerHost=... to set it; it isn't kept in the source. -->
     <DefaultServerHost></DefaultServerHost>
+    <!-- That server's certificate pin, from the voice relay's log. Pass -p:DefaultServerPin=... with it. -->
+    <DefaultServerPin></DefaultServerPin>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="DefaultServerHost" Value="$(DefaultServerHost)" />
+    <AssemblyMetadata Include="DefaultServerPin" Value="$(DefaultServerPin)" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <Using Include="System.Windows.Forms" />
     <Using Include="System.Drawing" />

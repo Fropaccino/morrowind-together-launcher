@@ -267,7 +267,23 @@ public sealed class MainForm : Form
         f.CancelButton = done;
     }
 
-    AuthClient Auth => new(settings.ServerHost, settings.AuthPort);
+    AuthClient? auth;
+    (string Host, int Port) authServer;
+    AuthClient Auth
+    {
+        get
+        {
+            var (host, port) = (settings.ServerHost, settings.AuthPort);
+            if (auth == null || authServer != (host, port))
+            {
+                auth = new AuthClient(host, port, pin => settings.CheckPin(host, port, pin));
+                authServer = (host, port);
+            }
+            return auth;
+        }
+    }
+
+    const string WrongIdentityText = "This isn't the server the launcher knows at that address, so it didn't sign in. Ask the server's staff before you go on.";
     bool DiscordRequired => serverCfg?.Enabled == true;
     bool SignedIn => !string.IsNullOrEmpty(settings.AuthToken);
 
@@ -290,7 +306,8 @@ public sealed class MainForm : Form
     {
         if (string.IsNullOrWhiteSpace(settings.ServerHost)) return;
         serverCfg = await Auth.GetConfig();
-        if (serverCfg == null) launchStatus = "Can't reach the server. Check that it's running, and the server address in Settings.";
+        if (serverCfg == null && Auth.WrongIdentity) launchStatus = "Can't reach the server safely. " + WrongIdentityText;
+        else if (serverCfg == null) launchStatus = "Can't reach the server. Check that it's running, and the server address in Settings.";
         else if (launchStatus.StartsWith("Can't reach")) launchStatus = "";
         // On start (or when the server comes back) update straight away; later updates turn PLAY into UPDATE.
         if (serverCfg != null && LauncherUpdater.NeedsUpdate(serverCfg.LauncherHash) && !updating)
@@ -413,21 +430,22 @@ public sealed class MainForm : Form
         if (ready) launchStatus = "A new version of the launcher is out. Press UPDATE: it downloads it and restarts the launcher.";
     }
 
-    /// <summary>Downloads the server's launcher, swaps it in and restarts. Leaves updating = true when it restarts.</summary>
+    /// <summary>Gets the newest launcher from GitHub, swaps it in and restarts. Leaves updating = true when it restarts.</summary>
     async Task UpdateLauncher()
     {
         if (updating) return;
         updating = true;
         playButton.Enabled = false;
         playButton.Text = "UPDATING...";
-        var auth = Auth;
-        var error = await LauncherUpdater.Update(auth.BaseUrl, new Progress<int>(p =>
-            launchStatus = $"Updating the launcher to the server's version... {p}%"));
-        if (error == null) { Close(); return; }
-        launchStatus = error + " You can also download it from " + auth.BaseUrl + "/api/launcher";
+        var progress = new Progress<int>(p => { if (updating) launchStatus = $"Downloading the new launcher from GitHub... {p}%"; });
+        var (result, error) = await LauncherUpdater.Update(((IProgress<int>)progress).Report);
+        if (result == LauncherUpdater.Result.Restarting) { Close(); return; }
+        updating = false;
+        launchStatus = result == LauncherUpdater.Result.AlreadyNewest
+            ? "This is the newest launcher on GitHub, but the server expects a different one. Try again in a few minutes."
+            : error + " You can also download it from " + LauncherUpdater.DownloadPage;
         playButton.Enabled = true;
         playButton.Text = updateReady ? "UPDATE" : "PLAY";
-        updating = false;
     }
 
     async Task DiscordButtonClicked()
@@ -746,6 +764,7 @@ public sealed class MainForm : Form
             if (addonError != null) { MessageBox.Show(this, addonError, "Morrowind Together"); return; }
 
             serverCfg ??= await Auth.GetConfig();
+            if (serverCfg == null && Auth.WrongIdentity) { MessageBox.Show(this, WrongIdentityText, "Morrowind Together"); return; }
             if (serverCfg == null) { MessageBox.Show(this, "Can't reach the server. Check the address and ports, and that the server is running.", "Morrowind Together"); return; }
 
             // Match the server's mods (e.g. Tamriel Rebuilt) and plugin order.

@@ -38,7 +38,7 @@ public static class GameInstaller
 
     public sealed record Options(string Target, string MorrowindData, string? OldInstall, bool OcclusionCulling, bool Reinstall);
 
-    static HttpClient NewHttp()
+    internal static HttpClient NewHttp()
     {
         var http = new HttpClient { Timeout = TimeSpan.FromMinutes(30) };
         http.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("MorrowindTogetherLauncher", LauncherUpdater.Current.ToString()));
@@ -216,7 +216,7 @@ public static class GameInstaller
         if (free < needed) throw new InstallException($"There isn't enough room on {Path.GetPathRoot(folder)}: it needs {needed / 1048576:N0} MB and has {free / 1048576:N0} MB free.");
     }
 
-    static async Task Download(HttpClient http, string url, string? sha256, string path, Action<int> progress, CancellationToken ct)
+    internal static async Task Download(HttpClient http, string url, string? sha256, string path, Action<int> progress, CancellationToken ct)
     {
         for (int attempt = 1; ; attempt++)
         {

@@ -7,7 +7,7 @@ The Windows launcher for Morrowind Together, a [TES3MP](https://github.com/TES3M
 - **Install game**: downloads TES3MP 0.8.1 and the [occlusion culling build](https://github.com/Fropaccino/tes3mp-occlusion), and sets them up with your own copy of Morrowind.
 - **Get mods**: opens the download page of each missing mod, then checks and unpacks the downloads.
 - **Graphics**: presets and every OpenMW setting, without editing files.
-- **Updates**: gets the version the server hands out.
+- **Updates**: downloads new versions from this repository's releases and checks them before installing.
 
 You need your own copy of Morrowind with Tribunal and Bloodmoon. No game files or mods are included here.
 
@@ -23,7 +23,16 @@ The exe is written to `Client/bin/Release/net8.0-windows/win-x64/publish/`.
 
 The server address is blank in this source. Enter it in the launcher's Settings, or build it in with `-p:DefaultServerHost=your.server.address`.
 
-A build you make yourself has a different hash from the launcher the Morrowind Together server hands out, so connecting to that server replaces it with the official one.
+The launcher talks to the server over HTTPS. The server uses its own certificate: the launcher remembers its key the first time and refuses a different one later. `-p:DefaultServerPin=...` builds the key's fingerprint in, so the first connection is checked too.
+
+The Morrowind Together server only accepts the official launcher, so a build you make yourself replaces itself with the newest release when it connects there.
+
+## Releasing
+
+1. Raise `<Version>` in `Client/Client.csproj` and push it.
+2. Run `./release.sh <server address> <certificate pin>` (the voice relay prints its pin when it starts). It builds the exe and writes `launcher.json` (version and SHA-256) to `dist/`.
+3. Make a GitHub release tagged `v<version>` with both files attached.
+4. Then put the same exe on the game server. The server tells launchers which SHA-256 it expects, and they download the new version from GitHub.
 
 ## What's in here
 
