@@ -42,7 +42,8 @@ public sealed class AuthClient
     }
 
     public record ServerConfig(bool Enabled, string DiscordClientId, string RedirectUri, string Scope, string? LauncherHash = null);
-    public record Me(string DiscordName, List<string> Characters);
+    public record Me(string DiscordName, List<string> Characters, List<CharacterDetails>? Details = null);
+    public record CharacterDetails(string Name, int Level, string Race, string Class, long Played, long LastPlayed);
 
     public record ContentFile(string Name, List<string> Crcs);
     public record ContentDownload(string Title, string Url, string Folder, string? Note = null);
@@ -153,11 +154,30 @@ public sealed class AuthClient
     }
 
     /// <summary>F7 in game: asks the server to open the staff menu for this character.</summary>
-    public async Task RequestAdminMenu(string token, string character)
+    public Task RequestAdminMenu(string token, string character) => RequestMenu("/api/adminmenu", token, character);
+    /// <summary>F6 in game: the same for the player menu.</summary>
+    public Task RequestPlayerMenu(string token, string character) => RequestMenu("/api/playermenu", token, character);
+
+    async Task RequestMenu(string path, string token, string character)
     {
-        using var msg = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/api/adminmenu") { Content = JsonContent.Create(new { character }) };
+        using var msg = new HttpRequestMessage(HttpMethod.Post, baseUrl + path) { Content = JsonContent.Create(new { character }) };
         msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
         try { using var _ = await http.SendAsync(msg); } catch { }
+    }
+
+    /// <summary>"Report a problem": the player's text and their game log (gzip) for the staff. Returns an error or null.</summary>
+    public async Task<string?> SendReport(string token, string character, string text, byte[]? log)
+    {
+        using var msg = new HttpRequestMessage(HttpMethod.Post, baseUrl + "/api/report") { Content = JsonContent.Create(new { character, text, log }) };
+        msg.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        try
+        {
+            using var resp = await http.SendAsync(msg);
+            if (resp.StatusCode == HttpStatusCode.Unauthorized) return "Your Discord sign-in has expired. Please sign in again.";
+            if (resp.StatusCode == HttpStatusCode.NotFound) return "The server is on an older version that can't take reports yet.";
+            return resp.IsSuccessStatusCode ? null : await ErrorText(resp);
+        }
+        catch (Exception) { return "Couldn't reach the server. Is it online? You can also tell the staff on Discord."; }
     }
 
     /// <summary>Tells the server this Discord account is about to log in as the character. Returns an error or null.</summary>
@@ -307,7 +327,7 @@ public static class NameTyper
     const uint INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 2, KEYEVENTF_UNICODE = 4, KEYEVENTF_SCANCODE = 8;
     const ushort SC_BACKSPACE = 0x0E, SC_ENTER = 0x1C;
 
-    static string LogDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games", "OpenMW");
+    public static string LogDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games", "OpenMW");
 
     public static async Task Run(Process game, string name, Action<string> status, CancellationToken ct)
     {

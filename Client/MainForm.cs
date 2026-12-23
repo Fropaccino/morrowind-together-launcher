@@ -10,7 +10,8 @@ public sealed class MainForm : Form
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
     const int AdminMenuKey = 0x76;                 // F7: staff menu in game (the server checks the rank)
-    bool adminKeyWasDown;
+    const int PlayerMenuKey = 0x75;                // F6: player menu
+    bool adminKeyWasDown, playerKeyWasDown;
     Process? gameProcess;
     string? playingCharacter;
 
@@ -36,7 +37,9 @@ public sealed class MainForm : Form
     readonly ComboBox characterBox = Theme.Combo(196);
     readonly ThemedButton newCharButton = new() { Text = "+ New", Width = 88, Height = 32 };
     readonly ThemedButton deleteCharButton = new() { Text = "Delete", Width = 88, Height = 32 };
+    readonly Label characterInfo = Theme.Label("", Theme.Body, Theme.Muted);
     List<string> ownedCharacters = new();
+    Dictionary<string, AuthClient.CharacterDetails> characterDetails = new(StringComparer.OrdinalIgnoreCase);
     readonly ThemedButton playButton = new() { Text = "PLAY", Primary = true, Width = 384, Height = 64, Font = Theme.PlayFont };
     readonly Label launchLabel = Theme.Label("", Theme.Body, Theme.Muted);
     readonly Label statusLabel = Theme.Label("", Theme.Body, Theme.Muted);
@@ -46,6 +49,7 @@ public sealed class MainForm : Form
     readonly ThemedButton graphicsButton = new() { Text = "Graphics", Width = 96, Height = 28 };
     readonly ThemedButton getModsButton = new() { Text = "Get mods", Width = 96, Height = 28 };
     readonly ThemedButton installButton = new() { Text = "Install game", Width = 106, Height = 28 };
+    readonly ThemedButton reportButton = new() { Text = "Report a problem", Width = 130, Height = 28 };
     readonly Label onlineCaption = Theme.CaptionLabel("Online now");
     readonly PlayerChips onlineChips = new();
     readonly RichTextBox newsBox = new() { ReadOnly = true, ScrollBars = RichTextBoxScrollBars.Vertical, BorderStyle = BorderStyle.None, TabStop = false, DetectUrls = true };
@@ -101,10 +105,24 @@ public sealed class MainForm : Form
         Add(characterBox, 28, 259);
         Add(newCharButton, 230, 258);
         Add(deleteCharButton, 324, 258);
-        Add(playButton, 28, 312);
+        Add(characterInfo, 28, 294);
+        characterInfo.AutoSize = false; characterInfo.AutoEllipsis = true; characterInfo.Size = new Size(384, 20);
+        // The open list is as wide as the row, with the details next to each name.
+        characterBox.DropDownWidth = 384;
+        characterBox.DrawItem += (_, e) =>
+        {
+            if (e.Index < 0 || (e.State & DrawItemState.ComboBoxEdit) != 0 || characterBox.Items[e.Index] is not string n) return;
+            if (!characterDetails.TryGetValue(n, out var d) || d.Level < 1) return;
+            int name = TextRenderer.MeasureText(n, characterBox.Font).Width + 14;
+            TextRenderer.DrawText(e.Graphics, $"Level {d.Level} {d.Race}" + (d.Played >= 60 ? $", {PlayTime(d.Played)}" : ""), Theme.Body,
+                new Rectangle(e.Bounds.X + name, e.Bounds.Y, e.Bounds.Width - name - 8, e.Bounds.Height),
+                (e.State & DrawItemState.Selected) != 0 ? Theme.Text : Theme.Muted,
+                TextFormatFlags.VerticalCenter | TextFormatFlags.Right | TextFormatFlags.EndEllipsis);
+        };
+        Add(playButton, 28, 322);
         var statusFlow = new FlowLayoutPanel
         {
-            Bounds = new Rectangle(28, 390, 384, 170), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Bg
+            Bounds = new Rectangle(28, 396, 384, 164), FlowDirection = FlowDirection.TopDown, WrapContents = false, BackColor = Theme.Bg
         };
         foreach (var l in new[] { launchLabel, statusLabel, talkLabel })
         {
@@ -132,7 +150,8 @@ public sealed class MainForm : Form
         Add(graphicsButton, 756, 583);
         Add(getModsButton, 652, 583);
         Add(installButton, 538, 583);
-        pttHint.AutoSize = false; pttHint.AutoEllipsis = true; pttHint.Size = new Size(500, 22);
+        Add(reportButton, 400, 583);
+        pttHint.AutoSize = false; pttHint.AutoEllipsis = true; pttHint.Size = new Size(366, 22);
         discordLabel.AutoEllipsis = true;
         discordLabel.AutoSize = false;
         discordLabel.Size = new Size(230, 24);
@@ -173,6 +192,7 @@ public sealed class MainForm : Form
             using var dlg = new GraphicsDialog(settings.Tes3mpFolder, Icon);
             if (dlg.ShowDialog(this) == DialogResult.OK) launchStatus = "Graphics saved. They apply the next time the game starts.";
         };
+        reportButton.Click += (_, _) => SendReport();
         installButton.Click += async (_, _) => await ShowInstallGame();
         getModsButton.Click += async (_, _) => await ShowGetMods();
         settingsButton.Click += async (_, _) =>
@@ -324,6 +344,8 @@ public sealed class MainForm : Form
                 else
                 {
                     settings.DiscordName = me.DiscordName;
+                    characterDetails = (me.Details ?? new()).GroupBy(d => d.Name, StringComparer.OrdinalIgnoreCase)
+                        .ToDictionary(g => g.Key, g => g.First(), StringComparer.OrdinalIgnoreCase);
                     SetCharacterList(me.Characters);
                 }
             }
@@ -502,8 +524,36 @@ public sealed class MainForm : Form
     bool SelectedIsNew => characterBox.SelectedItem is string n &&
         !ownedCharacters.Any(o => o.Equals(n, StringComparison.OrdinalIgnoreCase));
 
+    static string PlayTime(long seconds) => seconds < 3600 ? $"{seconds / 60} min" : $"{seconds / 3600} h";
+
+    static string DaysAgo(long time)
+    {
+        int days = (DateTime.Today - DateTimeOffset.FromUnixTimeSeconds(time).LocalDateTime.Date).Days;
+        return days <= 0 ? "today" : days == 1 ? "yesterday" : $"{days} days ago";
+    }
+
+    // "Level 12 Dark Elf Nightblade, 34 h, played yesterday"
+    void UpdateCharacterInfo()
+    {
+        if (characterBox.SelectedItem is not string name) { characterInfo.Text = ""; return; }
+        if (SignedIn && characterDetails.TryGetValue(name, out var d) && d.Level > 0)
+            characterInfo.Text = $"Level {d.Level} {d.Race} {d.Class}".TrimEnd() + (d.Played >= 60 ? $", {PlayTime(d.Played)}" : "") +
+                (d.LastPlayed > 0 ? $", played {DaysAgo(d.LastPlayed)}" : "");
+        else characterInfo.Text = SelectedIsNew && IsPendingNew ? "New character" : "";
+    }
+
+    void SendReport()
+    {
+        if (DiscordRequired && !SignedIn) { MessageBox.Show(this, "Sign in with Discord first, so the staff can answer you.", "Report a problem"); return; }
+        var auth = Auth;
+        var (token, who) = (settings.AuthToken, playingCharacter ?? (SelectedIsNew ? "" : characterBox.SelectedItem as string ?? ""));
+        if (ReportProblem.Show(this, who, (text, log) => auth.SendReport(token, who, text, log)))
+            launchStatus = "Your report was sent to the staff. Thank you.";
+    }
+
     void UpdateCharacterHint()
     {
+        UpdateCharacterInfo();
         if (launchStatus.Length > 0 && !launchStatus.StartsWith("Tip:")) return;
         if (DiscordRequired && !SignedIn) launchStatus = "Tip: sign in with Discord to see your characters.";
         else if (characterBox.Items.Count == 0) launchStatus = "Tip: click New character to make your first character.";
@@ -612,7 +662,7 @@ public sealed class MainForm : Form
     {
         pttButton.Text = $"{KeyName(settings.PushToTalkKey)}  (click to change)";
         rangeButton.Text = $"{KeyName(settings.RangeKey)}  (click to change)";
-        pttHint.Text = $"Hold {KeyName(settings.PushToTalkKey)} to talk.   Range: {Protocol.RangeName(settings.VoiceRange)} ({KeyName(settings.RangeKey)} to change)";
+        pttHint.Text = $"Hold {KeyName(settings.PushToTalkKey)} to talk.   Range: {Protocol.RangeName(settings.VoiceRange)} ({KeyName(settings.RangeKey)})";
     }
 
     // Whisper -> normal -> shout -> whisper.
@@ -656,8 +706,8 @@ public sealed class MainForm : Form
         finally { pollingStatus = false; }
     }
 
-    // F7 while the game window is in front: ask the server to open the staff menu.
-    void RequestAdminMenu()
+    // F6 or F7 while the game window is in front: ask the server to open the player menu or the staff menu.
+    void RequestMenu(bool staff)
     {
         try
         {
@@ -667,7 +717,7 @@ public sealed class MainForm : Form
             var auth = Auth;
             var token = settings.AuthToken;
             var who = playingCharacter;
-            _ = Task.Run(() => auth.RequestAdminMenu(token, who));
+            _ = Task.Run(() => staff ? auth.RequestAdminMenu(token, who) : auth.RequestPlayerMenu(token, who));
         }
         catch { }
     }
@@ -700,8 +750,12 @@ public sealed class MainForm : Form
         if (rangeDown && !rangeKeyWasDown) CycleRange();
         rangeKeyWasDown = rangeDown;
         bool adminDown = IsKeyDown(AdminMenuKey);
-        if (adminDown && !adminKeyWasDown) RequestAdminMenu();
+        if (adminDown && !adminKeyWasDown) RequestMenu(staff: true);
         adminKeyWasDown = adminDown;
+        // Not when the player talks or changes the voice range with that key.
+        bool playerDown = settings.PushToTalkKey != PlayerMenuKey && settings.RangeKey != PlayerMenuKey && IsKeyDown(PlayerMenuKey);
+        if (playerDown && !playerKeyWasDown) RequestMenu(staff: false);
+        playerKeyWasDown = playerDown;
         if (DateTime.UtcNow - lastStatusPoll > TimeSpan.FromSeconds(15)) _ = PollStatus();
         // A headset that was unplugged, or a microphone that was busy: try again every 10 seconds.
         if (audio.NeedsRestart && DateTime.UtcNow - lastAudioRetry > TimeSpan.FromSeconds(10))

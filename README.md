@@ -2,11 +2,13 @@
 
 The Windows launcher for Morrowind Together, a [TES3MP](https://github.com/TES3MP/TES3MP) 0.8.1 server for Morrowind.
 
-- **Play**: signs in with Discord, picks your character, checks your mods and plugin order against the server's, starts the game and types your character name in.
+- **Play**: signs in with Discord, picks your character, checks your mods and plugin order against the server's, starts the game and types your character name in. Each character shows its level, race, class and playtime.
+- **F6 in game**: opens the server's player menu.
 - **Proximity voice chat**: push to talk, with whisper, normal and shout ranges. Players near you in game sound closer, and come from the left or right.
 - **Install game**: downloads TES3MP 0.8.1 and the [occlusion culling build](https://github.com/Fropaccino/tes3mp-occlusion), and sets them up with your own copy of Morrowind.
 - **Get mods**: opens the download page of each missing mod, then checks and unpacks the downloads.
 - **Graphics**: presets and every OpenMW setting, without editing files.
+- **Report a problem**: sends your text and the log of your last game to the server's staff, without IP addresses or your Windows user name.
 - **Updates**: downloads new versions from this repository's releases and checks them before installing.
 
 You need your own copy of Morrowind with Tribunal and Bloodmoon. No game files or mods are included here.
