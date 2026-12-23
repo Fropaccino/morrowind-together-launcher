@@ -53,7 +53,31 @@ public class Settings
     static string PathOnDisk => Path.Combine(AppContext.BaseDirectory, "settings.json");
     static readonly JsonSerializerOptions Opts = new() { WriteIndented = true };
 
+    /// <summary>The built-in address this launcher last ran with, to notice when a new version has another one.</summary>
+    public string LastBuiltInHost { get; set; } = "";
+
+    /// <summary>
+    /// The server moved to another address: use the new one, unless the player typed in a server of their own.
+    /// The server's key stays the same, so CheckPin still makes sure that it is the same server.
+    /// </summary>
+    internal void FollowServer(string builtIn, string oldHosts)
+    {
+        if (builtIn == "") return;
+        bool wasBuiltIn = LastBuiltInHost != "" && ServerHost.Trim().Equals(LastBuiltInHost, StringComparison.OrdinalIgnoreCase);
+        bool wasOld = oldHosts.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
+            .Contains(ServerHost.Trim(), StringComparer.OrdinalIgnoreCase);
+        if (wasBuiltIn || wasOld || string.IsNullOrWhiteSpace(ServerHost)) ServerHost = builtIn;
+        LastBuiltInHost = builtIn;
+    }
+
     public static Settings Load()
+    {
+        var s = Read();
+        s.FollowServer(BuiltInServerHost, BuildValue("OldServerHosts"));
+        return s;
+    }
+
+    static Settings Read()
     {
         try
         {

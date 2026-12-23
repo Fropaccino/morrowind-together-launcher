@@ -30,6 +30,7 @@ public sealed class MainForm : Form
     bool updating;
     bool updateReady;                              // the server has a newer launcher: PLAY becomes UPDATE
     DateTime lastUpdateCheck = DateTime.MinValue;
+    DateTime lastGitHubCheck = DateTime.UtcNow;    // when the server can't be reached; the first look is at the start
 
     // Main window
     readonly Label discordLabel = Theme.Label("", Theme.Big);
@@ -330,7 +331,8 @@ public sealed class MainForm : Form
         else if (serverCfg == null) launchStatus = "Can't reach the server. Check that it's running, and the server address in Settings.";
         else if (launchStatus.StartsWith("Can't reach")) launchStatus = "";
         // On start (or when the server comes back) update straight away; later updates turn PLAY into UPDATE.
-        if (serverCfg != null && LauncherUpdater.NeedsUpdate(serverCfg.LauncherHash) && !updating)
+        // No server? It may have moved: a newer launcher on GitHub knows the new address.
+        if (!updating && (serverCfg != null ? LauncherUpdater.NeedsUpdate(serverCfg.LauncherHash) : await LauncherUpdater.NewerOnGitHub()) && !updating)
         {
             await UpdateLauncher();
             if (updating) return;
@@ -686,6 +688,11 @@ public sealed class MainForm : Form
             {
                 onlineCaption.Text = "ONLINE NOW";
                 onlineChips.SetEmpty("Can't reach the server.");
+                if (!updating && !updateReady && DateTime.UtcNow - lastGitHubCheck > TimeSpan.FromMinutes(5))
+                {
+                    lastGitHubCheck = DateTime.UtcNow;
+                    if (await LauncherUpdater.NewerOnGitHub()) SetUpdateReady(true);
+                }
                 return;
             }
             // Reached it: drop a stale "can't reach" message and load the sign-in/characters.

@@ -11,15 +11,18 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Product>Morrowind Together</Product>
     <!-- Bump this for every launcher release: see "Releasing" in the README. -->
-    <Version>1.10.0</Version>
+    <Version>1.10.1</Version>
     <!-- Server address a fresh install starts with. Pass -p:DefaultServerHost=... to set it; it isn't kept in the source. -->
     <DefaultServerHost></DefaultServerHost>
     <!-- That server's certificate pin, from the voice relay's log. Pass -p:DefaultServerPin=... with it. -->
     <DefaultServerPin></DefaultServerPin>
+    <!-- Addresses that server had before, separated by commas: launchers that still have one saved switch to the new one. -->
+    <OldServerHosts></OldServerHosts>
   </PropertyGroup>
   <ItemGroup>
     <AssemblyMetadata Include="DefaultServerHost" Value="$(DefaultServerHost)" />
     <AssemblyMetadata Include="DefaultServerPin" Value="$(DefaultServerPin)" />
+    <AssemblyMetadata Include="OldServerHosts" Value="$(OldServerHosts)" />
     <FrameworkReference Include="Microsoft.WindowsDesktop.App.WindowsForms" />
     <Using Include="System.Windows.Forms" />
     <Using Include="System.Drawing" />

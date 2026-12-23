@@ -9,7 +9,7 @@ The Windows launcher for Morrowind Together, a [TES3MP](https://github.com/TES3M
 - **Get mods**: opens the download page of each missing mod, then checks and unpacks the downloads.
 - **Graphics**: presets and every OpenMW setting, without editing files.
 - **Report a problem**: sends your text and the log of your last game to the server's staff, without IP addresses or your Windows user name.
-- **Updates**: downloads new versions from this repository's releases and checks them before installing.
+- **Updates**: downloads new versions from this repository's releases and checks them before installing, also when the server can't be reached.
 
 You need your own copy of Morrowind with Tribunal and Bloodmoon. No game files or mods are included here.
 
@@ -32,7 +32,7 @@ The Morrowind Together server only accepts the official launcher, so a build you
 ## Releasing
 
 1. Raise `<Version>` in `Client/Client.csproj` and push it.
-2. Run `./release.sh <server address> <certificate pin>` (the voice relay prints its pin when it starts). It builds the exe and writes `launcher.json` (version and SHA-256) to `dist/`.
+2. Run `./release.sh <server address> <certificate pin> [old addresses]` (the voice relay prints its pin when it starts). It builds the exe and writes `launcher.json` (version and SHA-256) to `dist/`.
 3. Make a GitHub release tagged `v<version>` with both files attached.
 4. Then put the same exe on the game server. The server tells launchers which SHA-256 it expects, and they download the new version from GitHub.
 

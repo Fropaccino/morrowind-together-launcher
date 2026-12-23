@@ -5,7 +5,8 @@ namespace TesVoice;
 
 /// <summary>
 /// Updates the launcher. The server only says which launcher it expects (a SHA-256, used as a hint to look for
-/// an update). The new exe itself always comes from this repository's GitHub releases over HTTPS, never from
+/// an update). When the server can't be reached the launcher looks on GitHub by itself, because the server may
+/// have moved to an address that only a newer launcher knows. The new exe itself always comes from this repository's GitHub releases over HTTPS, never from
 /// the game server: it's downloaded next to this exe, checked, swapped in (a running exe can be renamed on
 /// Windows) and started.
 /// </summary>
@@ -51,6 +52,27 @@ public static class LauncherUpdater
     public static bool NeedsUpdate(string? serverHash) =>
         !string.IsNullOrEmpty(serverHash) && !string.IsNullOrEmpty(OwnHash) && !string.Equals(serverHash, OwnHash, StringComparison.OrdinalIgnoreCase);
 
+    static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
+
+    static async Task<Release?> NewestRelease(HttpClient http)
+    {
+        using var quick = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        return JsonSerializer.Deserialize<Release>(await http.GetStringAsync(Releases + "latest/download/launcher.json", quick.Token), JsonOpts);
+    }
+
+    /// <summary>Is there a higher version on GitHub? For when the server can't be asked.</summary>
+    public static async Task<bool> NewerOnGitHub()
+    {
+        try
+        {
+            using var http = GameInstaller.NewHttp();
+            var release = await NewestRelease(http);
+            return release != null && Version.TryParse(release.Version, out var version) && version.Build >= 0 &&
+                version > new Version(Current.Major, Current.Minor, Current.Build);
+        }
+        catch { return false; }
+    }
+
     /// <summary>Downloads the newest release from GitHub, checks it and starts it. Error is a message for the player.</summary>
     public static async Task<(Result Result, string Error)> Update(Action<int> progress)
     {
@@ -59,10 +81,7 @@ public static class LauncherUpdater
         try
         {
             using var http = GameInstaller.NewHttp();
-            Release? release;
-            using (var quick = new CancellationTokenSource(TimeSpan.FromSeconds(20)))
-                release = JsonSerializer.Deserialize<Release>(await http.GetStringAsync(Releases + "latest/download/launcher.json", quick.Token),
-                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            var release = await NewestRelease(http);
             if (release == null || !Version.TryParse(release.Version, out var version) || version.Build < 0 || release.Sha256?.Length != 64)
                 return (Result.Failed, "Couldn't update the launcher: the release on GitHub is incomplete.");
 
