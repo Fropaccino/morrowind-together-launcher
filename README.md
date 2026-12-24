@@ -43,6 +43,10 @@ The Morrowind Together server only accepts the official launcher, so a build you
 - `{"occlusion": null}`: the regular TES3MP 0.8.1. An occlusion culling build that the launcher installed earlier is replaced the next time the player presses Play.
 - `{"occlusion": {"tag": "build-6", "sha256": "..."}}`: that release of the occlusion culling build, with the SHA-256 of its zip. Players who have the regular one get it through Install game > Update.
 
+## Narrower characters
+
+NPCs in doorways block the way less with a smaller collision box. When the server's mod list has the setting `Launcher|character width=22` (half the width; the game's own is about 29), Play copies the player's own skeleton meshes to `mods\_SlimCharacters` with a box of that size. Without the setting, the game's own sizes are used. No game files are downloaded for this.
+
 ## What's in here
 
 | Folder | Contents |

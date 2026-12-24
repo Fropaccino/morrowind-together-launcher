@@ -511,6 +511,8 @@ public static class ContentSetup
             assetDirs.Add(root);
             foreach (var setting in asset.Settings ?? new()) modSettings.Add(setting);
         }
+        var characterWidth = SlimCharacters.Width(modSettings);
+        modSettings.RemoveAll(s => s.StartsWith("Launcher|", StringComparison.OrdinalIgnoreCase)); // for the launcher, not the game
         ApplyModSettings(tes3mpFolder, modSettings);
 
         // data= lines for newly found folders, after the existing ones.
@@ -552,6 +554,23 @@ public static class ContentSetup
                     at = at < 0 ? 0 : at + 1;
                     lines.Insert(at, $"data=\"{fixDir.Replace('\\', '/')}\"");
                 }
+            }
+        }
+        catch { }
+
+        // Narrower collision boxes for people, when the server asks for them. The folder goes last, so its skeletons win.
+        try
+        {
+            var slimDir = Path.Combine(modsDir, SlimCharacters.FolderName);
+            var archives = lines.Where(l => l.TrimStart().StartsWith("fallback-archive=", StringComparison.OrdinalIgnoreCase))
+                .Select(l => Unquote(l.Substring(l.IndexOf('=') + 1))).ToList();
+            lines.RemoveAll(l => IsData(l) && Path.GetFileName(Unquote(l.Substring(l.IndexOf('=') + 1)).TrimEnd('\\', '/')).Equals(SlimCharacters.FolderName, StringComparison.OrdinalIgnoreCase)); // an earlier install's too
+            var allDirs = lines.Where(IsData).Select(l => Unquote(l.Substring(l.IndexOf('=') + 1))).Prepend(Path.Combine(tes3mpFolder, "data")).ToList();
+            if (characterWidth is float width)
+            {
+                if (SlimCharacters.Build(slimDir, allDirs, archives, width))
+                    lines.Insert(lines.FindLastIndex(IsData) + 1, $"data=\"{slimDir.Replace('\\', '/')}\"");
+                else status("Couldn't set up the narrower characters. The game still works, but doorways may be blocked more often.");
             }
         }
         catch { }
@@ -809,7 +828,7 @@ public static class BookartFix
             if (bsa == null) continue;
             try
             {
-                foreach (var (rel, offset, size) in ReadBsa(bsa))
+                foreach (var (rel, offset, size) in ReadBsa(bsa, "bookart\\"))
                 {
                     var path = bsa; long off = offset; int len = size;
                     files[rel] = () =>
@@ -860,8 +879,8 @@ public static class BookartFix
         return Directory.Exists(target);
     }
 
-    /// <summary>Entries under bookart\ in a Morrowind (TES3) BSA: path below bookart, data offset, size.</summary>
-    static IEnumerable<(string Rel, long Offset, int Size)> ReadBsa(string path)
+    /// <summary>Entries under a folder ("bookart\") in a Morrowind (TES3) BSA: path below it, data offset, size.</summary>
+    internal static IEnumerable<(string Rel, long Offset, int Size)> ReadBsa(string path, string folder)
     {
         using var fs = File.OpenRead(path);
         using var br = new BinaryReader(fs);
@@ -881,8 +900,8 @@ public static class BookartFix
             if (start < 0 || start >= names.Length) continue;
             if (end < 0) end = names.Length;
             var name = System.Text.Encoding.Latin1.GetString(names, start, end - start);
-            if (!name.StartsWith("bookart\\", StringComparison.OrdinalIgnoreCase)) continue;
-            var rel = name.Substring(8);
+            if (!name.StartsWith(folder, StringComparison.OrdinalIgnoreCase)) continue;
+            var rel = name.Substring(folder.Length);
             if (rel.Length == 0 || rel.Contains("..")) continue;
             yield return (rel, dataStart + recs[i].Offset, recs[i].Size);
         }

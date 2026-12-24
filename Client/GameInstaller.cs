@@ -122,7 +122,7 @@ public static class GameInstaller
         catch { return false; }
     }
 
-    // mods\_GetMods and mods\_BookartFix are the launcher's own and are made again when needed.
+    // mods\_GetMods, mods\_BookartFix and mods\_SlimCharacters are the launcher's own and are made again when needed.
     static IEnumerable<string> ModFolders(string tes3mpFolder)
     {
         var mods = Path.Combine(tes3mpFolder, "mods");
