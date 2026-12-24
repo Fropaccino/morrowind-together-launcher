@@ -5,7 +5,7 @@ The Windows launcher for Morrowind Together, a [TES3MP](https://github.com/TES3M
 - **Play**: signs in with Discord, picks your character, checks your mods and plugin order against the server's, starts the game and types your character name in. Each character shows its level, race, class and playtime.
 - **F6 in game**: opens the server's player menu.
 - **Proximity voice chat**: push to talk, with whisper, normal and shout ranges. Players near you in game sound closer, and come from the left or right.
-- **Install game**: downloads TES3MP 0.8.1 and the [occlusion culling build](https://github.com/Fropaccino/tes3mp-occlusion), and sets them up with your own copy of Morrowind.
+- **Install game**: downloads TES3MP 0.8.1 and sets it up with your own copy of Morrowind. It can add the [occlusion culling build](https://github.com/Fropaccino/tes3mp-occlusion), which is switched off for now.
 - **Get mods**: opens the download page of each missing mod, then checks and unpacks the downloads.
 - **Graphics**: presets and every OpenMW setting, without editing files.
 - **Report a problem**: sends your text and the log of your last game to the server's staff, without IP addresses or your Windows user name.
@@ -35,6 +35,13 @@ The Morrowind Together server only accepts the official launcher, so a build you
 2. Run `./release.sh <server address> <certificate pin> [old addresses]` (the voice relay prints its pin when it starts). It builds the exe and writes `launcher.json` (version and SHA-256) to `dist/`.
 3. Make a GitHub release tagged `v<version>` with both files attached.
 4. Then put the same exe on the game server. The server tells launchers which SHA-256 it expects, and they download the new version from GitHub.
+
+## Which game build players get
+
+`game-build.json` on the `main` branch decides it, and launchers read it each time, so no new launcher release is needed.
+
+- `{"occlusion": null}`: the regular TES3MP 0.8.1. An occlusion culling build that the launcher installed earlier is replaced the next time the player presses Play.
+- `{"occlusion": {"tag": "build-6", "sha256": "..."}}`: that release of the occlusion culling build, with the SHA-256 of its zip. Players who have the regular one get it through Install game > Update.
 
 ## What's in here
 

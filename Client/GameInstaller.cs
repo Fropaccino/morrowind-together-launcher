@@ -10,33 +10,60 @@ using Microsoft.Win32;
 namespace TesVoice;
 
 /// <summary>
-/// The "Install game" logic: downloads the official TES3MP 0.8.1 and our occlusion culling build (which only
-/// holds the client files that go over it), puts them in the folder the player picked, brings over the mods
-/// of an earlier install and points OpenMW at the player's own copy of Morrowind.
+/// The "Install game" logic: downloads the official TES3MP 0.8.1, puts it in the folder the player picked, brings
+/// over the mods of an earlier install and points OpenMW at the player's own copy of Morrowind. When
+/// game-build.json in this repository names one, our occlusion culling build goes over TES3MP's client files.
 /// </summary>
 public static class GameInstaller
 {
     const string StockUrl = "https://github.com/TES3MP/TES3MP/releases/download/tes3mp-0.8.1/tes3mp.Win64.release.0.8.1.zip";
     const string StockSha = "72d35d574689e698196855c80e27bf79a86a591c2a7d42dddd03de0c597e2bad";
-    const string BuildRepo = "https://github.com/Fropaccino/tes3mp-occlusion/releases/";
-    const string LatestBuildApi = "https://api.github.com/repos/Fropaccino/tes3mp-occlusion/releases/latest";
+    const string BuildRepo = "https://github.com/Fropaccino/tes3mp-occlusion/releases/download/";
+    const string BuildFile = "TES3MP-0.8.1-occlusion-win64.zip";
 
-    // Used when GitHub's API can't be asked which build is the newest (it limits how often one address may ask).
-    static readonly Build KnownBuild = new("build-5", BuildRepo + "download/build-5/TES3MP-0.8.1-occlusion-win64.zip",
-        "22080eedec9ef8c742f134b3102a188940628f29b644ad37bcaf595cd8a15e2e");
+    /// <summary>
+    /// Says which occlusion culling build players get: {"occlusion": {"tag": "build-6", "sha256": "..."}}, or
+    /// {"occlusion": null} for the regular TES3MP. Read each time, so changing it needs no new launcher.
+    /// </summary>
+    const string OfferUrl = "https://raw.githubusercontent.com/Fropaccino/morrowind-together-launcher/main/game-build.json";
+
+    /// <summary>What InstalledBuild says for TES3MP without our build.</summary>
+    public const string RegularTag = "0.8.1";
+
+    // What build-5 has that TES3MP doesn't, apart from RuntimeFiles. Launchers up to 1.10.1 installed it without noting that down.
+    static readonly List<string> Build5Files = new()
+    {
+        "OCCLUSION-CULLING.md", "OpenThreads.dll", "liblz4.dll", "osg.dll", "osgAnimation.dll", "osgDB.dll", "osgFX.dll", "osgGA.dll",
+        "osgParticle.dll", "osgShadow.dll", "osgText.dll", "osgUtil.dll", "osgViewer.dll",
+    };
+
+    // Microsoft's Visual C++ runtime. TES3MP needs it but doesn't come with it, and not every PC has it. Our build
+    // does come with it, so on those PCs it's taken from there. It stays when the build goes.
+    static readonly string[] RuntimeFiles =
+    {
+        "concrt140.dll", "msvcp140.dll", "msvcp140_1.dll", "msvcp140_2.dll", "msvcp140_atomic_wait.dll", "msvcp140_codecvt_ids.dll",
+        "vccorlib140.dll", "vcruntime140.dll", "vcruntime140_1.dll", "vcruntime140_threads.dll",
+    };
+    static readonly OcclusionBuild RuntimeSource = new("build-5", "22080eedec9ef8c742f134b3102a188940628f29b644ad37bcaf595cd8a15e2e");
+
+    static bool HasRuntime(string folder) => new[] { "msvcp140.dll", "vcruntime140.dll", "vcruntime140_1.dll" }
+        .All(f => File.Exists(Path.Combine(Environment.SystemDirectory, f)) || File.Exists(Path.Combine(folder, f)));
 
     const string MarkerName = "launcher-install.json";
     const string StagingName = "_installing";
     public const string FolderName = "Morrowind Together";
     const long NeededBytes = 700L * 1024 * 1024; // both downloads plus the unpacked files
 
-    public sealed record Build(string Tag, string Url, string? Sha256);
-    sealed record Marker(string Build);
+    /// <summary>One of our occlusion culling builds.</summary>
+    public sealed record OcclusionBuild(string Tag, string Sha256);
+    sealed record Offer(OcclusionBuild? Occlusion);
+    /// <summary>BuildFiles: the files that only our build has, so they can be removed with it.</summary>
+    sealed record Marker(string Build, List<string>? BuildFiles = null);
 
     /// <summary>A problem to show to the player as it is.</summary>
     public sealed class InstallException(string message) : Exception(message);
 
-    public sealed record Options(string Target, string MorrowindData, string? OldInstall, bool OcclusionCulling, bool Reinstall);
+    public sealed record Options(string Target, string MorrowindData, string? OldInstall, OcclusionBuild? Build, bool OcclusionCulling, bool Reinstall);
 
     internal static HttpClient NewHttp()
     {
@@ -47,17 +74,22 @@ public static class GameInstaller
 
     // ---- Folders ----
 
-    /// <summary>The build this launcher installed in the folder, "" for an unfinished install, null if it isn't one of ours.</summary>
+    /// <summary>What this launcher installed in the folder: RegularTag or our build's tag, "" when unfinished, null if it isn't one of ours.</summary>
     public static string? InstalledBuild(string folder)
     {
         try
         {
-            var path = Path.Combine(folder, MarkerName);
-            if (!File.Exists(path)) return null;
-            var tag = JsonSerializer.Deserialize<Marker>(File.ReadAllText(path))?.Build ?? "";
+            if (!File.Exists(Path.Combine(folder, MarkerName))) return null;
+            var tag = ReadMarker(folder)?.Build ?? "";
             return File.Exists(Path.Combine(folder, "tes3mp.exe")) ? tag : "";
         }
         catch { return ""; }
+    }
+
+    static Marker? ReadMarker(string folder)
+    {
+        try { return JsonSerializer.Deserialize<Marker>(File.ReadAllText(Path.Combine(folder, MarkerName))); }
+        catch { return null; }
     }
 
     static bool IsFree(string folder) =>
@@ -102,26 +134,41 @@ public static class GameInstaller
 
     // ---- Install ----
 
-    /// <summary>The newest build on GitHub, or the one this launcher knows about when GitHub can't say.</summary>
-    public static async Task<Build> LatestBuild(CancellationToken ct)
+    static readonly JsonSerializerOptions JsonOpts = new() { PropertyNameCaseInsensitive = true };
+
+    /// <summary>
+    /// Which occlusion culling build players get now; null for the regular TES3MP. Known is false when GitHub
+    /// couldn't say, and then a new install gets the regular one.
+    /// </summary>
+    public static async Task<(bool Known, OcclusionBuild? Build)> OfferedBuild()
     {
         try
         {
             using var http = NewHttp();
-            http.Timeout = TimeSpan.FromSeconds(15);
-            using var doc = JsonDocument.Parse(await http.GetStringAsync(LatestBuildApi, ct));
-            foreach (var asset in doc.RootElement.GetProperty("assets").EnumerateArray())
-            {
-                var name = asset.GetProperty("name").GetString() ?? "";
-                var url = asset.GetProperty("browser_download_url").GetString() ?? "";
-                if (!name.EndsWith("win64.zip", StringComparison.OrdinalIgnoreCase) || !url.StartsWith(BuildRepo, StringComparison.OrdinalIgnoreCase)) continue;
-                var digest = asset.TryGetProperty("digest", out var d) ? d.GetString() : null;
-                return new(doc.RootElement.GetProperty("tag_name").GetString() ?? "", url,
-                    digest?.StartsWith("sha256:") == true ? digest[7..] : null);
-            }
+            http.Timeout = TimeSpan.FromSeconds(10);
+            var offer = JsonSerializer.Deserialize<Offer>(await http.GetStringAsync(OfferUrl), JsonOpts);
+            if (offer == null) return (false, null);
+            var build = offer.Occlusion;
+            if (build == null) return (true, null);
+            return Regex.IsMatch(build.Tag ?? "", @"^[A-Za-z0-9][A-Za-z0-9._-]*$") && build.Sha256?.Length == 64 ? (true, build) : (false, null);
         }
-        catch when (!ct.IsCancellationRequested) { }
-        return KnownBuild;
+        catch { return (false, null); }
+    }
+
+    /// <summary>
+    /// Before the game starts: finishes an install that was stopped halfway, and replaces an occlusion culling
+    /// build that players shouldn't use any more. Folders this launcher didn't install are left alone.
+    /// </summary>
+    public static async Task ReplaceWithdrawnBuild(string folder, Action<string> report)
+    {
+        var installed = InstalledBuild(folder);
+        if (installed is null or RegularTag || Process.GetProcessesByName("tes3mp").Length > 0) return;
+        var (known, build) = await OfferedBuild();
+        if (installed == build?.Tag || (!known && installed != "")) return;
+        var what = installed == "" ? "Finishing the game's installation" : build == null ? "Switching to the regular TES3MP" : $"Switching to {build.Tag}";
+        try { await InstallFiles(folder, build, installed, (text, _) => report($"{what}. {text}"), CancellationToken.None); }
+        // The old build still works when nothing was replaced yet: it's tried again the next time.
+        catch (Exception) when (InstalledBuild(folder) == installed && installed != "") { }
     }
 
     /// <summary>Does the whole install. Reports a line and a percentage; throws InstallException with a message for the player.</summary>
@@ -129,17 +176,15 @@ public static class GameInstaller
     {
         var target = o.Target;
         if (Process.GetProcessesByName("tes3mp").Length > 0) throw new InstallException("Close the game first, then try again.");
-        report("Looking up the newest build...", 0);
-        var build = await LatestBuild(ct);
         var installed = InstalledBuild(target);
-        if (installed != build.Tag || o.Reinstall) await InstallFiles(target, build, installed, report, ct);
+        if (installed != (o.Build?.Tag ?? RegularTag) || o.Reinstall) await InstallFiles(target, o.Build, installed, report, ct);
 
         if (o.OldInstall != null && !SameDir(o.OldInstall, target))
             await Task.Run(() => BringMods(o.OldInstall, target, s => report(s, 92), ct), ct);
         report("Setting up Morrowind...", 97);
         await Task.Run(() => SetUpMorrowind(target, o.MorrowindData), ct);
 
-        try
+        if (o.Build != null) try
         {
             var cfg = new GraphicsConfig(target);
             if (cfg.GetBool("Camera", "occlusion culling") != o.OcclusionCulling)
@@ -152,7 +197,7 @@ public static class GameInstaller
         report("Done.", 100);
     }
 
-    static async Task InstallFiles(string target, Build build, string? installed, Action<string, int> report, CancellationToken ct)
+    static async Task InstallFiles(string target, OcclusionBuild? build, string? installed, Action<string, int> report, CancellationToken ct)
     {
         var staging = Path.Combine(target, StagingName);
         try
@@ -171,30 +216,54 @@ public static class GameInstaller
             using var http = NewHttp();
             var stockZip = Path.Combine(staging, "tes3mp.zip");
             var buildZip = Path.Combine(staging, "build.zip");
-            await Download(http, StockUrl, StockSha, stockZip, p => report($"Downloading TES3MP 0.8.1... {p}%", p * 50 / 100), ct);
-            await Download(http, build.Url, build.Sha256, buildZip, p => report($"Downloading the occlusion culling build ({build.Tag})... {p}%", 50 + p * 25 / 100), ct);
+            bool runtimeOnly = build == null && !HasRuntime(target);
+            var second = build ?? (runtimeOnly ? RuntimeSource : null);
+            int stockShare = second == null ? 75 : 50;
+            await Download(http, StockUrl, StockSha, stockZip, p => report($"Downloading TES3MP 0.8.1... {p}%", p * stockShare / 100), ct);
+            if (second != null)
+            {
+                var what = runtimeOnly ? "the Visual C++ files TES3MP needs" : $"the occlusion culling build ({second.Tag})";
+                await Download(http, $"{BuildRepo}{second.Tag}/{BuildFile}", second.Sha256, buildZip, p => report($"Downloading {what}... {p}%", 50 + p * 25 / 100), ct);
+            }
 
             var files = Path.Combine(staging, "files");
             report("Unpacking...", 76);
-            await Task.Run(() => { Unpack(stockZip, files, ct); Unpack(buildZip, files, ct); }, ct); // our build goes over TES3MP's files
+            var buildFiles = new List<string>();
+            await Task.Run(() =>
+            {
+                Unpack(stockZip, files, _ => true, ct);
+                if (second == null) return;
+                var regular = RelativeFiles(files);
+                Unpack(buildZip, files, f => !runtimeOnly || IsRuntime(f), ct); // our build goes over TES3MP's files
+                buildFiles = RelativeFiles(files).Except(regular, StringComparer.OrdinalIgnoreCase).Where(f => !IsRuntime(f)).ToList();
+            }, ct);
             if (!File.Exists(Path.Combine(files, "tes3mp.exe"))) throw new InstallException("The download doesn't have tes3mp.exe in it. Tell the staff on Discord.");
 
             report("Copying the game files...", 85);
             await Task.Run(() =>
             {
+                // The files of the build that was here before, which the new files don't all replace.
+                var oldFiles = installed == null ? new() : ReadMarker(target)?.BuildFiles ?? Build5Files;
                 // Marked as unfinished until every file is in place, so a stopped install can be run again.
-                WriteMarker(target, "");
+                WriteMarker(target, "", oldFiles.Union(buildFiles, StringComparer.OrdinalIgnoreCase).ToList());
                 foreach (var src in Directory.EnumerateFiles(files, "*", SearchOption.AllDirectories))
                 {
                     ct.ThrowIfCancellationRequested();
                     var rel = Path.GetRelativePath(files, src);
                     var dest = Path.Combine(target, rel);
-                    // Keep what someone changed in the server folder of an install that's only being updated.
-                    if (installed != null && rel.StartsWith("server" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) && File.Exists(dest)) continue;
+                    // Keep the settings and server files someone may have changed in an install that's only being updated.
+                    if (installed != null && File.Exists(dest) && (rel.StartsWith("server" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
+                        rel.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase))) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
                     File.Move(src, dest, true);
                 }
-                WriteMarker(target, build.Tag);
+                var root = Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
+                foreach (var rel in oldFiles.Except(buildFiles, StringComparer.OrdinalIgnoreCase))
+                {
+                    var old = Path.GetFullPath(Path.Combine(target, rel));
+                    if (old.StartsWith(root, StringComparison.OrdinalIgnoreCase)) File.Delete(old);
+                }
+                WriteMarker(target, build?.Tag ?? RegularTag, buildFiles);
             }, ct);
         }
         finally
@@ -205,8 +274,13 @@ public static class GameInstaller
         }
     }
 
-    static void WriteMarker(string target, string tag) =>
-        File.WriteAllText(Path.Combine(target, MarkerName), JsonSerializer.Serialize(new Marker(tag)));
+    static bool IsRuntime(string file) => RuntimeFiles.Contains(file, StringComparer.OrdinalIgnoreCase);
+
+    static List<string> RelativeFiles(string folder) =>
+        Directory.EnumerateFiles(folder, "*", SearchOption.AllDirectories).Select(f => Path.GetRelativePath(folder, f)).ToList();
+
+    static void WriteMarker(string target, string tag, List<string> buildFiles) =>
+        File.WriteAllText(Path.Combine(target, MarkerName), JsonSerializer.Serialize(new Marker(tag, buildFiles)));
 
     static void CheckSpace(string folder, long needed)
     {
@@ -261,8 +335,8 @@ public static class GameInstaller
         }
     }
 
-    /// <summary>Unpacks the folder of the zip that holds tes3mp.exe over dest.</summary>
-    static void Unpack(string zip, string dest, CancellationToken ct)
+    /// <summary>Unpacks the wanted files of the zip's folder that holds tes3mp.exe over dest.</summary>
+    static void Unpack(string zip, string dest, Func<string, bool> wanted, CancellationToken ct)
     {
         using var archive = ZipFile.OpenRead(zip);
         static string Key(ZipArchiveEntry e) => e.FullName.Replace('\\', '/');
@@ -274,7 +348,7 @@ public static class GameInstaller
         {
             ct.ThrowIfCancellationRequested();
             var key = Key(entry);
-            if (key.EndsWith('/') || !key.StartsWith(prefix, StringComparison.Ordinal)) continue;
+            if (key.EndsWith('/') || !key.StartsWith(prefix, StringComparison.Ordinal) || !wanted(key[prefix.Length..])) continue;
             var path = Path.GetFullPath(Path.Combine(dest, key[prefix.Length..]));
             if (!path.StartsWith(root, StringComparison.OrdinalIgnoreCase)) continue;
             Directory.CreateDirectory(Path.GetDirectoryName(path)!);

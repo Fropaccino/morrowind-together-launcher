@@ -820,6 +820,11 @@ public sealed class MainForm : Form
         try
         {
             launchStatus = "Checking game files...";
+            installButton.Enabled = false;
+            try { await GameInstaller.ReplaceWithdrawnBuild(settings.Tes3mpFolder, s => launchStatus = s); }
+            catch (GameInstaller.InstallException ex) { launchStatus = ""; MessageBox.Show(this, ex.Message, "Morrowind Together"); return; }
+            finally { installButton.Enabled = true; }
+            launchStatus = "Checking game files...";
             ChatStyle.Ensure(settings.Tes3mpFolder);
             var addonError = AddonInstaller.Ensure(settings.Tes3mpFolder);
             if (addonError != null) { MessageBox.Show(this, addonError, "Morrowind Together"); return; }

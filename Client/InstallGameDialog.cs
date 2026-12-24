@@ -1,8 +1,8 @@
 namespace TesVoice;
 
 /// <summary>
-/// "Install game": the player picks where the game goes, and the launcher downloads TES3MP with our occlusion
-/// culling build, brings over the mods of the TES3MP folder used until now and sets up Morrowind.
+/// "Install game": the player picks where the game goes, and the launcher downloads TES3MP (with our occlusion
+/// culling build when that's offered), brings over the mods of the TES3MP folder used until now and sets up Morrowind.
 /// </summary>
 sealed class InstallGameDialog : Form
 {
@@ -16,6 +16,7 @@ sealed class InstallGameDialog : Form
     readonly Label status = Theme.Label("", Theme.Body, Theme.Muted);
     readonly ThemedButton install = new() { Text = "Install", Primary = true, Width = 130, Height = 34, Font = Theme.BodyBold };
     readonly ThemedButton close = new() { Text = "Cancel", Width = 100, Height = 34 };
+    readonly Task<(bool Known, GameInstaller.OcclusionBuild? Build)> offered = GameInstaller.OfferedBuild();
     CancellationTokenSource? running;
     bool closeWhenStopped;
 
@@ -38,8 +39,8 @@ sealed class InstallGameDialog : Form
         ClientSize = new Size(604, 460);
 
         void Add(Control c, int x, int y) { c.Location = new Point(x, y); Controls.Add(c); }
-        var intro = Theme.Label("Downloads TES3MP 0.8.1 with our occlusion culling build from GitHub (about 95 MB) and sets it up. " +
-            "You need your own copy of Morrowind with Tribunal and Bloodmoon.", Theme.Body, Theme.Text);
+        static string Intro(string what) => $"Downloads {what} and sets it up. You need your own copy of Morrowind with Tribunal and Bloodmoon.";
+        var intro = Theme.Label(Intro("TES3MP 0.8.1 from GitHub (about 62 MB)"), Theme.Body, Theme.Text);
         intro.MaximumSize = new Size(564, 0);
         Add(intro, 20, 16);
 
@@ -53,8 +54,9 @@ sealed class InstallGameDialog : Form
         Theme.StyleInput(morrowindBox); Add(morrowindBox, 20, 180);
         Add(Browse(morrowindBox, "Pick your Morrowind folder (the one with Morrowind.exe)"), 500, 179);
 
-        Add(occlusion, 20, 222);
-        Add(bringMods, 20, 250);
+        Add(bringMods, 20, 222);
+        Add(occlusion, 20, 250);
+        occlusion.Visible = false;
         Add(bar, 20, 300);
         status.AutoSize = false; status.Size = new Size(564, 72);
         Add(status, 20, 324);
@@ -85,6 +87,11 @@ sealed class InstallGameDialog : Form
                 else SetStatus("Couldn't find Morrowind on this PC. Pick its folder with Browse.", Theme.Gold);
             }
             if (await Task.Run(() => GameInstaller.HasMods(current))) { hasMods = true; bringMods.Checked = true; ShowTarget(); }
+            if ((await offered).Build != null && !IsDisposed)
+            {
+                intro.Text = Intro("TES3MP 0.8.1 with our occlusion culling build from GitHub (about 95 MB)");
+                occlusion.Visible = true;
+            }
         };
     }
 
@@ -108,7 +115,7 @@ sealed class InstallGameDialog : Form
         {
             var target = GameInstaller.ResolveTarget(targetBox.Text.Trim());
             var build = GameInstaller.InstalledBuild(target);
-            targetHint.Text = string.IsNullOrEmpty(build) ? $"The game goes in {target}" : $"Already installed here ({build}). This gets the newest build.";
+            targetHint.Text = string.IsNullOrEmpty(build) ? $"The game goes in {target}" : $"Already installed here ({(build == GameInstaller.RegularTag ? "TES3MP " + build : build)}). Update puts the current files in.";
             targetHint.ForeColor = Theme.Muted;
             install.Text = string.IsNullOrEmpty(build) ? "Install" : "Update";
             bringMods.Visible = hasMods && !target.Equals(current?.TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
@@ -134,6 +141,10 @@ sealed class InstallGameDialog : Form
 
     async Task Run()
     {
+        SetBusy(true);
+        var build = (await offered).Build;
+        SetBusy(false);
+        if (IsDisposed) return;
         GameInstaller.Options options;
         try
         {
@@ -141,7 +152,7 @@ sealed class InstallGameDialog : Form
             var data = GameInstaller.DataFilesIn(morrowindBox.Text.Trim())
                 ?? throw new GameInstaller.InstallException("Pick your Morrowind folder first (the one with Morrowind.exe in it). Morrowind.esm wasn't found there.");
             bool isCurrent = current != null && target.Equals(Path.GetFullPath(current).TrimEnd('\\', '/'), StringComparison.OrdinalIgnoreCase);
-            options = new(target, data, bringMods.Visible && bringMods.Checked ? current : null, occlusion.Checked, Reinstall: isCurrent);
+            options = new(target, data, bringMods.Visible && bringMods.Checked ? current : null, build, occlusion.Checked, Reinstall: isCurrent);
         }
         catch (GameInstaller.InstallException ex) { SetStatus(ex.Message, Theme.Bad); return; }
         catch (Exception ex) { SetStatus("That folder can't be used: " + ex.Message, Theme.Bad); return; }
