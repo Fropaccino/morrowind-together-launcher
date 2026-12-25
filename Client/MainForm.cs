@@ -830,9 +830,19 @@ public sealed class MainForm : Form
         {
             launchStatus = "Checking game files...";
             installButton.Enabled = false;
-            try { await GameInstaller.ReplaceWithdrawnBuild(settings.Tes3mpFolder, s => launchStatus = s); }
+            bool rightBuild;
+            try { rightBuild = await GameInstaller.EnsureBuild(settings.Tes3mpFolder, s => launchStatus = s); }
             catch (GameInstaller.InstallException ex) { launchStatus = ""; MessageBox.Show(this, ex.Message, "Morrowind Together"); return; }
             finally { installButton.Enabled = true; }
+            if (!rightBuild)
+            {
+                launchStatus = "";
+                if (MessageBox.Show(this, "Morrowind Together now needs its own version of the game. It adds things like names and titles above players' heads.\n\n" +
+                        $"Your game folder doesn't have that version:\n{settings.Tes3mpFolder}\n\n" +
+                        "Install it now? It goes in a new folder and can bring your mods over. Your current folder isn't changed.",
+                        "Morrowind Together", MessageBoxButtons.YesNo, MessageBoxIcon.Information) == DialogResult.Yes) await ShowInstallGame();
+                return;
+            }
             launchStatus = "Checking game files...";
             ChatStyle.Ensure(settings.Tes3mpFolder);
             var addonError = AddonInstaller.Ensure(settings.Tes3mpFolder);

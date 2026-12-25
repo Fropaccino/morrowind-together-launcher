@@ -22,8 +22,9 @@ public static class GameInstaller
     const string BuildFile = "TES3MP-0.8.1-occlusion-win64.zip";
 
     /// <summary>
-    /// Says which occlusion culling build players get: {"occlusion": {"tag": "build-6", "sha256": "..."}}, or
-    /// {"occlusion": null} for the regular TES3MP. Read each time, so changing it needs no new launcher.
+    /// Says which build of ours players need: {"occlusion": {"tag": "build-8", "sha256": "...", "exe": "..."}}, or
+    /// {"occlusion": null} for the regular TES3MP. sha256 is the zip's, exe is that of the tes3mp.exe in it.
+    /// Read each time, so changing it needs no new launcher.
     /// </summary>
     const string OfferUrl = "https://raw.githubusercontent.com/Fropaccino/morrowind-together-launcher/main/game-build.json";
 
@@ -54,8 +55,8 @@ public static class GameInstaller
     public const string FolderName = "Morrowind Together";
     const long NeededBytes = 700L * 1024 * 1024; // both downloads plus the unpacked files
 
-    /// <summary>One of our occlusion culling builds.</summary>
-    public sealed record OcclusionBuild(string Tag, string Sha256);
+    /// <summary>One of our occlusion culling builds. Exe: the SHA-256 of its tes3mp.exe.</summary>
+    public sealed record OcclusionBuild(string Tag, string Sha256, string? Exe = null);
     sealed record Offer(OcclusionBuild? Occlusion);
     /// <summary>BuildFiles: the files that only our build has, so they can be removed with it.</summary>
     sealed record Marker(string Build, List<string>? BuildFiles = null);
@@ -109,9 +110,15 @@ public static class GameInstaller
         throw new InstallException($"{picked} already has other files in it. Pick an empty folder, or a new name.");
     }
 
-    public static string DefaultTarget()
+    /// <summary>Games\Morrowind Together, on the drive of the current TES3MP folder so its mods needn't be copied.</summary>
+    public static string DefaultTarget(string? current = null)
     {
         var root = Path.GetPathRoot(Environment.GetFolderPath(Environment.SpecialFolder.Windows));
+        try
+        {
+            if (current != null && Path.GetPathRoot(Path.GetFullPath(current)) is { Length: 3 } drive && new DriveInfo(drive).DriveType == DriveType.Fixed) root = drive;
+        }
+        catch { }
         return Path.Combine(string.IsNullOrEmpty(root) ? "C:\\" : root, "Games", FolderName);
     }
 
@@ -155,20 +162,51 @@ public static class GameInstaller
         catch { return (false, null); }
     }
 
+    /// <summary>A file with this name in a TES3MP folder tells the launcher not to check its build, for trying out new ones.</summary>
+    const string OwnBuildName = "own-build.txt";
+
     /// <summary>
-    /// Before the game starts: finishes an install that was stopped halfway, and replaces an occlusion culling
-    /// build that players shouldn't use any more. Folders this launcher didn't install are left alone.
+    /// Before the game starts: the server's features need the build that players are offered. A folder this launcher
+    /// installed gets it here, and an install that was stopped halfway is finished. Folders it didn't install are
+    /// never changed: returns false when one doesn't have that build. Throws InstallException when the game can't be
+    /// started as it is. When GitHub can't say which build is needed, the installed one is used.
     /// </summary>
-    public static async Task ReplaceWithdrawnBuild(string folder, Action<string> report)
+    public static async Task<bool> EnsureBuild(string folder, Action<string> report)
     {
-        var installed = InstalledBuild(folder);
-        if (installed is null or RegularTag || Process.GetProcessesByName("tes3mp").Length > 0) return;
         var (known, build) = await OfferedBuild();
-        if (installed == build?.Tag || (!known && installed != "")) return;
-        var what = installed == "" ? "Finishing the game's installation" : build == null ? "Switching to the regular TES3MP" : $"Switching to {build.Tag}";
+        var installed = InstalledBuild(folder);
+        if (installed == null) return !known || build == null || await Task.Run(() => HasBuild(folder, build));
+        if (installed == (build?.Tag ?? RegularTag) || (!known && installed != "")) return true;
+
+        // Another build of ours still plays, so a problem there can wait until the next time.
+        bool canWait = installed is not ("" or RegularTag);
+        if (Process.GetProcessesByName("tes3mp").Length > 0)
+            return canWait ? true : throw new InstallException("The launcher has to update the game first. Close the game, then press Play again.");
+        var what = installed == "" ? "Finishing the game's installation" : build == null ? "Switching to the regular TES3MP" : $"Updating the game to {build.Tag}";
         try { await InstallFiles(folder, build, installed, (text, _) => report($"{what}. {text}"), CancellationToken.None); }
-        // The old build still works when nothing was replaced yet: it's tried again the next time.
-        catch (Exception) when (InstalledBuild(folder) == installed && installed != "") { }
+        catch (Exception) when (canWait && InstalledBuild(folder) == installed) { }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InstallException($"Couldn't update the game: {ex.Message} Try again, or use Install game to put it in another folder.");
+        }
+        return true;
+    }
+
+    /// <summary>A folder that was set up by hand has this build.</summary>
+    static bool HasBuild(string folder, OcclusionBuild build)
+    {
+        if (File.Exists(Path.Combine(folder, OwnBuildName))) return true;
+        // Without the exe's hash, any build of ours will do.
+        if (build.Exe?.Length != 64) return File.Exists(Path.Combine(folder, "OCCLUSION-CULLING.md"));
+        try
+        {
+            using var exe = File.OpenRead(Path.Combine(folder, "tes3mp.exe"));
+            return Convert.ToHexString(SHA256.HashData(exe)).Equals(build.Exe, StringComparison.OrdinalIgnoreCase);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            throw new InstallException("Couldn't check the game's version: " + ex.Message);
+        }
     }
 
     /// <summary>Does the whole install. Reports a line and a percentage; throws InstallException with a message for the player.</summary>

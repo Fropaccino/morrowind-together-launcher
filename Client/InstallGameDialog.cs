@@ -63,7 +63,7 @@ sealed class InstallGameDialog : Form
         Add(close, 484, 408);
         Add(install, 344, 408);
 
-        targetBox.Text = current != null && GameInstaller.InstalledBuild(current) != null ? current : GameInstaller.DefaultTarget();
+        targetBox.Text = current != null && GameInstaller.InstalledBuild(current) != null ? current : GameInstaller.DefaultTarget(current);
         targetBox.TextChanged += (_, _) => ShowTarget();
         install.Click += async (_, _) => await Run();
         close.Click += (_, _) => Close();

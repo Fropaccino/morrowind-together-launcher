@@ -5,7 +5,7 @@ The Windows launcher for Morrowind Together, a [TES3MP](https://github.com/TES3M
 - **Play**: signs in with Discord, picks your character, checks your mods and plugin order against the server's, starts the game and types your character name in. Each character shows its level, race, class and playtime.
 - **H in game**: opens the server's player menu (not while you type in chat or have a menu open).
 - **Proximity voice chat**: push to talk, with whisper, normal and shout ranges. Players near you in game sound closer, and come from the left or right.
-- **Install game**: downloads TES3MP 0.8.1 and sets it up with your own copy of Morrowind. It adds the [occlusion culling build](https://github.com/Fropaccino/tes3mp-occlusion) when one is offered (see below).
+- **Install game**: downloads TES3MP 0.8.1 and sets it up with your own copy of Morrowind. It adds [our own build](https://github.com/Fropaccino/tes3mp-occlusion) when one is offered (see below).
 - **Get mods**: opens the download page of each missing mod, then checks and unpacks the downloads.
 - **Graphics**: presets and every OpenMW setting, without editing files.
 - **Report a problem**: sends your text and the log of your last game to the server's staff, without IP addresses or your Windows user name.
@@ -41,7 +41,7 @@ The Morrowind Together server only accepts the official launcher, so a build you
 `game-build.json` on the `main` branch decides it, and launchers read it each time, so no new launcher release is needed.
 
 - `{"occlusion": null}`: the regular TES3MP 0.8.1. An occlusion culling build that the launcher installed earlier is replaced the next time the player presses Play.
-- `{"occlusion": {"tag": "build-6", "sha256": "..."}}`: that release of the occlusion culling build, with the SHA-256 of its zip. Players who have the regular one get it through Install game > Update.
+- `{"occlusion": {"tag": "build-8", "sha256": "...", "exe": "..."}}`: everyone needs that release of our build. `sha256` is the zip's, `exe` is that of the `tes3mp.exe` in it. A game folder that the launcher installed, with the regular TES3MP or another build, is updated when the player presses Play. For a folder that was set up by hand, the launcher checks `tes3mp.exe` and offers to install the game in a new folder if it's another one. To try out a build of your own, put an empty file named `own-build.txt` next to its `tes3mp.exe`.
 
 ## Narrower characters
 
