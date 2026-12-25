@@ -155,7 +155,7 @@ public sealed class AuthClient
 
     /// <summary>F7 in game: asks the server to open the staff menu for this character.</summary>
     public Task RequestAdminMenu(string token, string character) => RequestMenu("/api/adminmenu", token, character);
-    /// <summary>H in game: the same for the player menu.</summary>
+    /// <summary>The player menu key in game: the same for the player menu.</summary>
     public Task RequestPlayerMenu(string token, string character) => RequestMenu("/api/playermenu", token, character);
 
     async Task RequestMenu(string path, string token, string character)

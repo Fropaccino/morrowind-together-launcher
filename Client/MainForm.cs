@@ -8,9 +8,9 @@ public sealed class MainForm : Form
     [DllImport("user32.dll")] static extern short GetAsyncKeyState(int vKey);
     static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint mapType);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
     const int AdminMenuKey = 0x76;                 // F7: staff menu in game (the server checks the rank)
-    const int PlayerMenuKey = 0x48;                // H: player menu, except while typing or in a menu
     readonly MenuKeyGuard menuKeyGuard = new();
     bool adminKeyWasDown;
     Process? gameProcess;
@@ -21,7 +21,7 @@ public sealed class MainForm : Form
     VoiceConnection? voice;
     AuthClient.ServerConfig? serverCfg;
     volatile bool talking;
-    int capturingKey;              // 0 none, 1 push-to-talk, 2 voice range
+    int capturingKey;              // 0 none, 1 push-to-talk, 2 voice range, 3 player menu
     bool rangeKeyWasDown;
     DateTime lastStatusPoll = DateTime.MinValue;
     DateTime lastAudioRetry = DateTime.UtcNow;
@@ -59,6 +59,7 @@ public sealed class MainForm : Form
 
     // Settings window
     readonly Form settingsForm = new();
+    ThemedButton? settingsDone;
     readonly TextBox hostBox = new() { Width = 240 };
     readonly NumericUpDown gamePortBox = new() { Minimum = 1, Maximum = 65535, Width = 70 };
     readonly NumericUpDown voicePortBox = new() { Minimum = 1, Maximum = 65535, Width = 70 };
@@ -68,6 +69,7 @@ public sealed class MainForm : Form
     readonly ComboBox micBox = Theme.Combo(320);
     readonly ThemedButton pttButton = new() { Width = 320 };
     readonly ThemedButton rangeButton = new() { Width = 320 };
+    readonly ThemedButton menuKeyButton = new() { Width = 320 };
     readonly TrackBar volumeBar = new() { Minimum = 0, Maximum = 200, TickFrequency = 25, Width = 320, TickStyle = TickStyle.None };
     readonly MeterBar micMeter = new() { Width = 320 };
     readonly System.Windows.Forms.Timer uiTimer = new() { Interval = 30 };
@@ -176,8 +178,9 @@ public sealed class MainForm : Form
 
         micBox.SelectedIndexChanged += (_, _) => { SaveSettings(); audio.Start(micBox.SelectedIndex, volumeBar.Value / 100f); };
         volumeBar.ValueChanged += (_, _) => audio.Volume = volumeBar.Value / 100f;
-        pttButton.Click += (_, _) => { capturingKey = 1; pttButton.Text = "Press a key or mouse button..."; };
-        rangeButton.Click += (_, _) => { capturingKey = 2; rangeButton.Text = "Press a key or mouse button..."; };
+        pttButton.Click += (_, _) => CaptureKey(1, pttButton);
+        rangeButton.Click += (_, _) => CaptureKey(2, rangeButton);
+        menuKeyButton.Click += (_, _) => CaptureKey(3, menuKeyButton);
         discordButton.Click += async (_, _) => await DiscordButtonClicked();
         playButton.Click += async (_, _) => { if (updateReady) await UpdateLauncher(); else await Play(); };
         newCharButton.Click += (_, _) => NewCharacter();
@@ -200,6 +203,7 @@ public sealed class MainForm : Form
         settingsButton.Click += async (_, _) =>
         {
             settingsForm.ShowDialog(this);
+            capturingKey = 0; UpdatePttText(); // closed while waiting for a key
             SaveSettings();
             await RefreshServer();
             lastStatusPoll = DateTime.MinValue;
@@ -280,11 +284,14 @@ public sealed class MainForm : Form
         Row("Push-to-talk", pttButton);
         Row("Voice range key", rangeButton);
         Row("Voice volume", volumeBar);
+        Section("In game");
+        Row("Player menu key", menuKeyButton);
 
         var done = new ThemedButton { Text = "Done", Width = 110, Height = 32, Primary = true, DialogResult = DialogResult.OK, Font = Theme.BodyBold };
         var doneRow = Flow(done); doneRow.Anchor = AnchorStyles.Right; doneRow.Margin = new Padding(0, 16, 0, 0);
         grid.Controls.Add(doneRow); grid.SetColumnSpan(doneRow, 2);
         f.Controls.Add(grid);
+        settingsDone = done;
         f.AcceptButton = done;
         f.CancelButton = done;
     }
@@ -661,8 +668,29 @@ public sealed class MainForm : Form
         }
     }
 
+    void CaptureKey(int which, ThemedButton button)
+    {
+        UpdatePttText(); // if another button was still waiting for a key
+        capturingKey = which;
+        button.Text = "Press a key or mouse button...";
+        settingsForm.ActiveControl = null; // or Space would click the button again
+        settingsForm.AcceptButton = settingsForm.CancelButton = null; // or Enter and Escape would close the window
+    }
+
+    // Why this key can't open the player menu, or null when it can.
+    string? MenuKeyProblem(int vk) => vk switch
+    {
+        0x02 or 0x0D => "the game uses it",
+        AdminMenuKey => "it's for the staff menu",
+        _ when vk == settings.PushToTalkKey || vk == settings.RangeKey => "it's used for voice",
+        _ when vk == MenuKeyGuard.ReadChatKey(settings.Tes3mpFolder, Path.GetDirectoryName(AddonInstaller.UserConfigPath)!) => "it opens the chat",
+        _ => null
+    };
+
     void UpdatePttText()
     {
+        bool taken = settings.PlayerMenuKey == settings.PushToTalkKey || settings.PlayerMenuKey == settings.RangeKey;
+        menuKeyButton.Text = $"{KeyName(settings.PlayerMenuKey)}  ({(taken ? "used for voice, click to change" : "click to change")})";
         pttButton.Text = $"{KeyName(settings.PushToTalkKey)}  (click to change)";
         rangeButton.Text = $"{KeyName(settings.RangeKey)}  (click to change)";
         pttHint.Text = $"Hold {KeyName(settings.PushToTalkKey)} to talk.   Range: {Protocol.RangeName(settings.VoiceRange)} ({KeyName(settings.RangeKey)})";
@@ -725,7 +753,7 @@ public sealed class MainForm : Form
         catch { return false; }
     }
 
-    // H or F7 while the game window is in front: ask the server to open the player menu or the staff menu.
+    // The player menu key or F7 while the game window is in front: ask the server to open the player menu or the staff menu.
     void RequestMenu(bool staff)
     {
         try
@@ -742,6 +770,9 @@ public sealed class MainForm : Form
     static string KeyName(int vk) => vk switch
     {
         0x04 => "Middle mouse", 0x05 => "Mouse button 4", 0x06 => "Mouse button 5",
+        >= 0x30 and <= 0x39 => ((char)vk).ToString(),
+        0x02 => "Right mouse", 0x0D => "Enter", 0x20 => "Space",
+        >= 0xBA and <= 0xE2 when (MapVirtualKey((uint)vk, 2) & 0x7FFF) is var c and > 32 => ((char)c).ToString(),
         _ => ((Keys)vk).ToString()
     };
 
@@ -752,7 +783,17 @@ public sealed class MainForm : Form
             for (int vk = 2; vk < 255; vk++)
             {
                 if (!IsKeyDown(vk)) continue;
-                if (capturingKey == 1) settings.PushToTalkKey = vk; else settings.RangeKey = vk;
+                if (vk != 0x1B) // Escape keeps the old key
+                {
+                    if (capturingKey == 3 && MenuKeyProblem(vk) is string problem)
+                    {
+                        menuKeyButton.Text = $"Not {KeyName(vk)}, {problem}. Press another...";
+                        break;
+                    }
+                    if (capturingKey == 1) settings.PushToTalkKey = vk;
+                    else if (capturingKey == 2) settings.RangeKey = vk;
+                    else settings.PlayerMenuKey = vk;
+                }
                 capturingKey = 0;
                 rangeKeyWasDown = true; // don't count the key that was just picked as a press
                 UpdatePttText();
@@ -761,6 +802,7 @@ public sealed class MainForm : Form
             }
             return;
         }
+        if (settingsForm.AcceptButton == null && !IsKeyDown(0x0D) && !IsKeyDown(0x1B)) settingsForm.AcceptButton = settingsForm.CancelButton = settingsDone;
 
         talking = IsKeyDown(settings.PushToTalkKey);
         bool rangeDown = settings.RangeKey != settings.PushToTalkKey && IsKeyDown(settings.RangeKey);
@@ -770,8 +812,8 @@ public sealed class MainForm : Form
         if (adminDown && !adminKeyWasDown) RequestMenu(staff: true);
         adminKeyWasDown = adminDown;
         // Not when the player talks or changes the voice range with that key.
-        bool menuPressed = menuKeyGuard.Pressed(PlayerMenuKey, GameInFront(), MenuKeyGuard.IsCursorVisible(), vk => (ushort)GetAsyncKeyState(vk));
-        if (menuPressed && settings.PushToTalkKey != PlayerMenuKey && settings.RangeKey != PlayerMenuKey) RequestMenu(staff: false);
+        bool menuPressed = menuKeyGuard.Pressed(settings.PlayerMenuKey, GameInFront(), MenuKeyGuard.IsCursorVisible(), vk => (ushort)GetAsyncKeyState(vk));
+        if (menuPressed && settings.PushToTalkKey != settings.PlayerMenuKey && settings.RangeKey != settings.PlayerMenuKey) RequestMenu(staff: false);
         if (DateTime.UtcNow - lastStatusPoll > TimeSpan.FromSeconds(15)) _ = PollStatus();
         // A headset that was unplugged, or a microphone that was busy: try again every 10 seconds.
         if (audio.NeedsRestart && DateTime.UtcNow - lastAudioRetry > TimeSpan.FromSeconds(10))

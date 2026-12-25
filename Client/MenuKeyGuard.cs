@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 namespace TesVoice;
 
 /// <summary>
-/// The player menu opens with a letter key (H), so the launcher has to know when the player is typing. The game can't
+/// The player menu opens with a letter key (H, unless the player picks another), so the launcher has to know when the player is typing. The game can't
 /// tell it, but it can be seen from outside: a menu is open when the game shows the mouse cursor, and the chat line is
 /// open from the chat key until Enter, Escape or a click.
 /// </summary>
