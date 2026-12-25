@@ -10,8 +10,9 @@ public sealed class MainForm : Form
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr hWnd, out uint processId);
     const int AdminMenuKey = 0x76;                 // F7: staff menu in game (the server checks the rank)
-    const int PlayerMenuKey = 0x75;                // F6: player menu
-    bool adminKeyWasDown, playerKeyWasDown;
+    const int PlayerMenuKey = 0x48;                // H: player menu, except while typing or in a menu
+    readonly MenuKeyGuard menuKeyGuard = new();
+    bool adminKeyWasDown;
     Process? gameProcess;
     string? playingCharacter;
 
@@ -713,14 +714,23 @@ public sealed class MainForm : Form
         finally { pollingStatus = false; }
     }
 
-    // F6 or F7 while the game window is in front: ask the server to open the player menu or the staff menu.
+    bool GameInFront()
+    {
+        try
+        {
+            if (gameProcess == null || gameProcess.HasExited) return false;
+            GetWindowThreadProcessId(GetForegroundWindow(), out var fg);
+            return fg == (uint)gameProcess.Id;
+        }
+        catch { return false; }
+    }
+
+    // H or F7 while the game window is in front: ask the server to open the player menu or the staff menu.
     void RequestMenu(bool staff)
     {
         try
         {
-            if (gameProcess == null || gameProcess.HasExited || playingCharacter == null || !SignedIn) return;
-            GetWindowThreadProcessId(GetForegroundWindow(), out var fg);
-            if (fg != (uint)gameProcess.Id) return;
+            if (playingCharacter == null || !SignedIn || !GameInFront()) return;
             var auth = Auth;
             var token = settings.AuthToken;
             var who = playingCharacter;
@@ -760,9 +770,8 @@ public sealed class MainForm : Form
         if (adminDown && !adminKeyWasDown) RequestMenu(staff: true);
         adminKeyWasDown = adminDown;
         // Not when the player talks or changes the voice range with that key.
-        bool playerDown = settings.PushToTalkKey != PlayerMenuKey && settings.RangeKey != PlayerMenuKey && IsKeyDown(PlayerMenuKey);
-        if (playerDown && !playerKeyWasDown) RequestMenu(staff: false);
-        playerKeyWasDown = playerDown;
+        bool menuPressed = menuKeyGuard.Pressed(PlayerMenuKey, GameInFront(), MenuKeyGuard.IsCursorVisible(), vk => (ushort)GetAsyncKeyState(vk));
+        if (menuPressed && settings.PushToTalkKey != PlayerMenuKey && settings.RangeKey != PlayerMenuKey) RequestMenu(staff: false);
         if (DateTime.UtcNow - lastStatusPoll > TimeSpan.FromSeconds(15)) _ = PollStatus();
         // A headset that was unplugged, or a microphone that was busy: try again every 10 seconds.
         if (audio.NeedsRestart && DateTime.UtcNow - lastAudioRetry > TimeSpan.FromSeconds(10))
@@ -878,6 +887,8 @@ public sealed class MainForm : Form
             var args = $"--connect={settings.ServerHost}:{settings.GamePort}";
             if (!string.IsNullOrEmpty(settings.GamePassword)) args += $" --password={settings.GamePassword}";
             var game = Process.Start(new ProcessStartInfo(exe, args) { WorkingDirectory = settings.Tes3mpFolder, UseShellExecute = false })!;
+            menuKeyGuard.Reset();
+            menuKeyGuard.ChatKey = MenuKeyGuard.ReadChatKey(settings.Tes3mpFolder, Path.GetDirectoryName(AddonInstaller.UserConfigPath)!);
             gameProcess = game;
             playingCharacter = character;
 
