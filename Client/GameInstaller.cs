@@ -180,16 +180,42 @@ public static class GameInstaller
 
         // Another build of ours still plays, so a problem there can wait until the next time.
         bool canWait = installed is not ("" or RegularTag);
-        if (Process.GetProcessesByName("tes3mp").Length > 0)
+        if (GameRunning)
             return canWait ? true : throw new InstallException("The launcher has to update the game first. Close the game, then press Play again.");
-        var what = installed == "" ? "Finishing the game's installation" : build == null ? "Switching to the regular TES3MP" : $"Updating the game to {build.Tag}";
-        try { await InstallFiles(folder, build, installed, (text, _) => report($"{what}. {text}"), CancellationToken.None); }
+        try { await Update(new PendingUpdate(folder, build, installed), report); }
         catch (Exception) when (canWait && InstalledBuild(folder) == installed) { }
+        return true;
+    }
+
+    public static bool GameRunning => Process.GetProcessesByName("tes3mp").Length > 0;
+
+    /// <summary>A folder this launcher installed that needs another build. Build is null for the regular TES3MP, Installed is what InstalledBuild says.</summary>
+    public sealed record PendingUpdate(string Folder, OcclusionBuild? Build, string Installed)
+    {
+        public string Tag => Build?.Tag ?? RegularTag;
+    }
+
+    /// <summary>
+    /// The update that the folder needs now, for installing it without waiting for Play. Null when there is none, when
+    /// GitHub can't say, and for folders that this launcher didn't install.
+    /// </summary>
+    public static async Task<PendingUpdate?> FindUpdate(string folder)
+    {
+        if (string.IsNullOrWhiteSpace(folder) || InstalledBuild(folder) == null) return null;
+        var (known, build) = await OfferedBuild();
+        if (!known || InstalledBuild(folder) is not string installed) return null;
+        return installed == (build?.Tag ?? RegularTag) ? null : new PendingUpdate(folder, build, installed);
+    }
+
+    /// <summary>Installs the update. Mods and settings stay. Throws InstallException with a message for the player.</summary>
+    public static async Task Update(PendingUpdate update, Action<string> report)
+    {
+        var what = update.Installed == "" ? "Finishing the game's installation" : update.Build == null ? "Switching to the regular TES3MP" : $"Updating the game to {update.Tag}";
+        try { await InstallFiles(update.Folder, update.Build, update.Installed, (text, _) => report($"{what}. {text}"), CancellationToken.None); }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             throw new InstallException($"Couldn't update the game: {ex.Message} Try again, or use Install game to put it in another folder.");
         }
-        return true;
     }
 
     /// <summary>A folder that was set up by hand has this build.</summary>
@@ -213,7 +239,7 @@ public static class GameInstaller
     public static async Task Install(Options o, Action<string, int> report, CancellationToken ct)
     {
         var target = o.Target;
-        if (Process.GetProcessesByName("tes3mp").Length > 0) throw new InstallException("Close the game first, then try again.");
+        if (GameRunning) throw new InstallException("Close the game first, then try again.");
         var installed = InstalledBuild(target);
         if (installed != (o.Build?.Tag ?? RegularTag) || o.Reinstall) await InstallFiles(target, o.Build, installed, report, ct);
 
@@ -237,6 +263,17 @@ public static class GameInstaller
 
     static async Task InstallFiles(string target, OcclusionBuild? build, string? installed, Action<string, int> report, CancellationToken ct)
     {
+        // One install at a time, also when the launcher is open twice.
+        using var turn = new Semaphore(1, 1, "MorrowindTogetherInstall");
+        if (!turn.WaitOne(0)) throw new InstallException("The launcher is already installing the game in another window. Wait until that's done, then try again.");
+        try { await InstallFilesNow(target, build, installed, report, ct); }
+        finally { turn.Release(); }
+    }
+
+    static async Task InstallFilesNow(string target, OcclusionBuild? build, string? installed, Action<string, int> report, CancellationToken ct)
+    {
+        // Before the download, so it isn't for nothing.
+        if (await Task.Run(() => OtherPrograms.FirstOrDefault(f => IsInUse(Path.Combine(target, f))), ct) is string open) throw InUse(open);
         var staging = Path.Combine(target, StagingName);
         try
         {
@@ -280,6 +317,8 @@ public static class GameInstaller
             report("Copying the game files...", 85);
             await Task.Run(() =>
             {
+                // It may have been started during the download. Better to stop here than with half of the files replaced.
+                CheckNotInUse(target, files);
                 // The files of the build that was here before, which the new files don't all replace.
                 var oldFiles = installed == null ? new() : ReadMarker(target)?.BuildFiles ?? Build5Files;
                 // Marked as unfinished until every file is in place, so a stopped install can be run again.
@@ -293,7 +332,8 @@ public static class GameInstaller
                     if (installed != null && File.Exists(dest) && (rel.StartsWith("server" + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase) ||
                         rel.EndsWith(".cfg", StringComparison.OrdinalIgnoreCase))) continue;
                     Directory.CreateDirectory(Path.GetDirectoryName(dest)!);
-                    File.Move(src, dest, true);
+                    try { File.Move(src, dest, true); }
+                    catch (Exception ex) when (ex is IOException or UnauthorizedAccessException && CanStay(rel, src, dest)) { }
                 }
                 var root = Path.GetFullPath(target).TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar;
                 foreach (var rel in oldFiles.Except(buildFiles, StringComparer.OrdinalIgnoreCase))
@@ -310,6 +350,48 @@ public static class GameInstaller
             // Leave nothing behind when it was stopped before any file was put in place.
             try { if (!Directory.EnumerateFileSystemEntries(target).Any()) Directory.Delete(target); } catch { }
         }
+    }
+
+    // Programs in the game folder that someone may have open, besides the game.
+    static readonly string[] OtherPrograms = { "tes3mp-server.exe", "tes3mp-browser.exe", "openmw-launcher.exe" };
+
+    static InstallException InUse(string file) =>
+        new($"{file} in the game folder is in use, so the game can't be updated. Close the programs you started from that folder, then try again.");
+
+    static bool IsInUse(string path)
+    {
+        for (int attempt = 1; File.Exists(path); attempt++)
+        {
+            try { using var f = new FileStream(path, FileMode.Open, FileAccess.ReadWrite, FileShare.None); return false; }
+            catch (IOException) when (attempt < 3) { Thread.Sleep(500); } // a virus scanner lets go quickly
+            catch (IOException) { return true; }
+        }
+        return false;
+    }
+
+    /// <summary>Files that are in use can't be replaced: throws when a new one couldn't be put in its place.</summary>
+    static void CheckNotInUse(string target, string files)
+    {
+        if (GameRunning) throw new InstallException("The game is open, so it can't be updated. Close it, then try again.");
+        foreach (var rel in RelativeFiles(files).Where(f => f.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) || f.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)))
+            if (IsInUse(Path.Combine(target, rel)) && !CanStay(rel, Path.Combine(files, rel), Path.Combine(target, rel))) throw InUse(rel);
+    }
+
+    /// <summary>
+    /// The file that's there already will do: it's the same, or it's Microsoft's runtime. This launcher has those open
+    /// itself when it's in the game folder.
+    /// </summary>
+    static bool CanStay(string rel, string src, string dest)
+    {
+        if (!File.Exists(dest)) return false;
+        if (IsRuntime(rel)) return true;
+        try
+        {
+            using var a = File.OpenRead(src);
+            using var b = new FileStream(dest, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
+            return a.Length == b.Length && SHA256.HashData(a).AsSpan().SequenceEqual(SHA256.HashData(b));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return false; }
     }
 
     static bool IsRuntime(string file) => RuntimeFiles.Contains(file, StringComparer.OrdinalIgnoreCase);

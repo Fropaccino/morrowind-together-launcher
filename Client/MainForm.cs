@@ -32,6 +32,10 @@ public sealed class MainForm : Form
     bool updateReady;                              // the server has a newer launcher: PLAY becomes UPDATE
     DateTime lastUpdateCheck = DateTime.MinValue;
     DateTime lastGitHubCheck = DateTime.UtcNow;    // when the server can't be reached; the first look is at the start
+    bool started;                                  // the first RefreshServer is done, which may update the launcher itself
+    bool checkingBuild, updatingGame;
+    DateTime nextBuildCheck = DateTime.MinValue;
+    string? toldAboutBuild;                        // the new build the player heard about while the game was open
 
     // Main window
     readonly Label discordLabel = Theme.Label("", Theme.Big);
@@ -215,7 +219,11 @@ public sealed class MainForm : Form
 
         uiTimer.Tick += (_, _) => Tick();
         uiTimer.Start();
-        Shown += async (_, _) => await RefreshServer();
+        Shown += async (_, _) =>
+        {
+            try { await RefreshServer(); }
+            finally { started = true; }
+        };
         FormClosing += (_, _) => { SaveSettings(); typerCts?.Cancel(); voice?.Dispose(); audio.Dispose(); };
     }
 
@@ -454,6 +462,65 @@ public sealed class MainForm : Form
         finally { installButton.Enabled = true; }
     }
 
+    // Nothing else is using the game folder: no Play, no install, and no window of the launcher open.
+    bool GameFolderFree => !updating && !updatingGame && playButton.Enabled && installButton.Enabled && getModsButton.Enabled && CanFocus;
+
+    // A new game build installs by itself: when the launcher starts, and while it's open. During a game it waits
+    // until the game is closed. Play still checks it too, for when this didn't work out.
+    async Task CheckGameBuild()
+    {
+        if (checkingBuild || !started || !GameFolderFree) return;
+        checkingBuild = true;
+        nextBuildCheck = DateTime.UtcNow.AddMinutes(5);
+        try
+        {
+            var update = await GameInstaller.FindUpdate(settings.Tes3mpFolder);
+            if (update == null)
+            {
+                if (launchStatus.StartsWith(UpdateFailed)) launchStatus = ""; // another launcher window did it
+                return;
+            }
+            if (GameInstaller.GameRunning)
+            {
+                nextBuildCheck = DateTime.UtcNow.AddSeconds(30);
+                if (toldAboutBuild == update.Tag) return;
+                toldAboutBuild = update.Tag;
+                launchStatus = $"A new version of the game is out ({update.Tag}). It installs by itself after you close the game.";
+                return;
+            }
+            // Something may have started while GitHub was asked.
+            if (!GameFolderFree || update.Folder != settings.Tes3mpFolder) { nextBuildCheck = DateTime.UtcNow.AddSeconds(10); return; }
+            await UpdateGame(update);
+        }
+        catch { } // the next check tries again
+        finally { checkingBuild = false; }
+    }
+
+    const string UpdateFailed = "Couldn't update the game by itself. ";
+
+    async Task UpdateGame(GameInstaller.PendingUpdate update)
+    {
+        updatingGame = true;
+        playButton.Enabled = installButton.Enabled = graphicsButton.Enabled = false;
+        playButton.Text = "UPDATING GAME...";
+        try
+        {
+            await GameInstaller.Update(update, s => launchStatus = s);
+            launchStatus = $"The game is up to date ({update.Tag}). Press Play.";
+        }
+        catch (Exception ex)
+        {
+            launchStatus = UpdateFailed + ex.Message;
+            nextBuildCheck = DateTime.UtcNow.AddMinutes(15);
+        }
+        finally
+        {
+            updatingGame = false;
+            playButton.Enabled = installButton.Enabled = graphicsButton.Enabled = true;
+            playButton.Text = updateReady ? "UPDATE" : "PLAY";
+        }
+    }
+
     void SetUpdateReady(bool ready)
     {
         if (ready == updateReady) return;
@@ -465,7 +532,7 @@ public sealed class MainForm : Form
     /// <summary>Gets the newest launcher from GitHub, swaps it in and restarts. Leaves updating = true when it restarts.</summary>
     async Task UpdateLauncher()
     {
-        if (updating) return;
+        if (updating || updatingGame) return; // PLAY becomes UPDATE after the game's update
         updating = true;
         playButton.Enabled = false;
         playButton.Text = "UPDATING...";
@@ -815,6 +882,7 @@ public sealed class MainForm : Form
         bool menuPressed = menuKeyGuard.Pressed(settings.PlayerMenuKey, GameInFront(), MenuKeyGuard.IsCursorVisible(), vk => (ushort)GetAsyncKeyState(vk));
         if (menuPressed && settings.PushToTalkKey != settings.PlayerMenuKey && settings.RangeKey != settings.PlayerMenuKey) RequestMenu(staff: false);
         if (DateTime.UtcNow - lastStatusPoll > TimeSpan.FromSeconds(15)) _ = PollStatus();
+        if (DateTime.UtcNow > nextBuildCheck) _ = CheckGameBuild();
         // A headset that was unplugged, or a microphone that was busy: try again every 10 seconds.
         if (audio.NeedsRestart && DateTime.UtcNow - lastAudioRetry > TimeSpan.FromSeconds(10))
         {

@@ -11,7 +11,7 @@
     <ApplicationIcon>app.ico</ApplicationIcon>
     <Product>Morrowind Together</Product>
     <!-- Bump this for every launcher release: see "Releasing" in the README. -->
-    <Version>1.10.5</Version>
+    <Version>1.10.6</Version>
     <!-- Server address a fresh install starts with. Pass -p:DefaultServerHost=... to set it; it isn't kept in the source. -->
     <DefaultServerHost></DefaultServerHost>
     <!-- That server's certificate pin, from the voice relay's log. Pass -p:DefaultServerPin=... with it. -->
