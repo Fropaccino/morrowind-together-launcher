@@ -21,8 +21,10 @@ public sealed class MainForm : Form
     VoiceConnection? voice;
     AuthClient.ServerConfig? serverCfg;
     volatile bool talking;
-    int capturingKey;              // 0 none, 1 push-to-talk, 2 voice range, 3 player menu
+    int capturingKey;              // 0 none, 1 push-to-talk, 2 voice range, 3 player menu, 4 party ping
     bool rangeKeyWasDown;
+    int pingKey = PingKey.NoKey;   // as in the game's own file, or the one that is waiting to go in there
+    DateTime nextPingKeyTry = DateTime.MinValue;
     DateTime lastStatusPoll = DateTime.MinValue;
     DateTime lastAudioRetry = DateTime.UtcNow;
     bool pollingStatus;
@@ -74,6 +76,7 @@ public sealed class MainForm : Form
     readonly ThemedButton pttButton = new() { Width = 320 };
     readonly ThemedButton rangeButton = new() { Width = 320 };
     readonly ThemedButton menuKeyButton = new() { Width = 320 };
+    readonly ThemedButton pingKeyButton = new() { Width = 320 };
     readonly TrackBar volumeBar = new() { Minimum = 0, Maximum = 200, TickFrequency = 25, Width = 320, TickStyle = TickStyle.None };
     readonly MeterBar micMeter = new() { Width = 320 };
     readonly System.Windows.Forms.Timer uiTimer = new() { Interval = 30 };
@@ -177,6 +180,7 @@ public sealed class MainForm : Form
         micBox.SelectedIndex = Math.Clamp(settings.MicDevice, 0, micBox.Items.Count - 1);
         volumeBar.Value = Math.Clamp(settings.VolumePercent, 0, 200);
         SetCharacterList(new List<string>());
+        ReadPingKey();
         UpdatePttText();
         UpdateDiscordRow();
 
@@ -185,6 +189,7 @@ public sealed class MainForm : Form
         pttButton.Click += (_, _) => CaptureKey(1, pttButton);
         rangeButton.Click += (_, _) => CaptureKey(2, rangeButton);
         menuKeyButton.Click += (_, _) => CaptureKey(3, menuKeyButton);
+        pingKeyButton.Click += (_, _) => CaptureKey(4, pingKeyButton);
         discordButton.Click += async (_, _) => await DiscordButtonClicked();
         playButton.Click += async (_, _) => { if (updateReady) await UpdateLauncher(); else await Play(); };
         newCharButton.Click += (_, _) => NewCharacter();
@@ -206,6 +211,8 @@ public sealed class MainForm : Form
         getModsButton.Click += async (_, _) => await ShowGetMods();
         settingsButton.Click += async (_, _) =>
         {
+            ReadPingKey(); // it can also be changed in the game
+            UpdatePttText();
             settingsForm.ShowDialog(this);
             capturingKey = 0; UpdatePttText(); // closed while waiting for a key
             SaveSettings();
@@ -294,6 +301,7 @@ public sealed class MainForm : Form
         Row("Voice volume", volumeBar);
         Section("In game");
         Row("Player menu key", menuKeyButton);
+        Row("Party ping key", pingKeyButton);
 
         var done = new ThemedButton { Text = "Done", Width = 110, Height = 32, Primary = true, DialogResult = DialogResult.OK, Font = Theme.BodyBold };
         var doneRow = Flow(done); doneRow.Anchor = AnchorStyles.Right; doneRow.Margin = new Padding(0, 16, 0, 0);
@@ -750,14 +758,62 @@ public sealed class MainForm : Form
         0x02 or 0x0D => "the game uses it",
         AdminMenuKey => "it's for the staff menu",
         _ when vk == settings.PushToTalkKey || vk == settings.RangeKey => "it's used for voice",
-        _ when vk == MenuKeyGuard.ReadChatKey(settings.Tes3mpFolder, Path.GetDirectoryName(AddonInstaller.UserConfigPath)!) => "it opens the chat",
+        _ when vk == MenuKeyGuard.ReadChatKey(settings.Tes3mpFolder, GameConfigFolder) => "it opens the chat",
+        _ when vk == pingKey => "it's the party ping key",
         _ => null
     };
+
+    static string GameConfigFolder => Path.GetDirectoryName(AddonInstaller.UserConfigPath)!;
+
+    // Why this key can't be the party ping key, or null when it can.
+    string? PingKeyProblem(int vk) => vk switch
+    {
+        AdminMenuKey => "it's for the staff menu",
+        _ when vk == settings.PushToTalkKey || vk == settings.RangeKey => "it's used for voice",
+        _ when vk == settings.PlayerMenuKey => "it opens the player menu",
+        0x71 => "it's for the chat", // F2 hides the chat
+        _ when vk == MenuKeyGuard.ReadChatKey(settings.Tes3mpFolder, GameConfigFolder) => "it opens the chat",
+        _ => PingKey.Problem(GameConfigFolder, vk)
+    };
+
+    void ReadPingKey() => pingKey = settings.NewPingKey != 0 ? settings.NewPingKey : PingKey.Read(GameConfigFolder);
+
+    void SetPingKey(int vk)
+    {
+        settings.NewPingKey = vk;
+        SavePingKey();
+        ReadPingKey();
+    }
+
+    // The game writes its keys when it closes, so a key that was picked while it's open waits here until then.
+    void SavePingKey()
+    {
+        if (settings.NewPingKey == 0 || PingKey.GameIsOpen()) return;
+        try
+        {
+            if (PingKey.Problem(GameConfigFolder, settings.NewPingKey) is string problem) // since then, the player gave it to something else in the game
+                launchStatus = $"The party ping key wasn't changed to {KeyName(settings.NewPingKey)}: {problem}.";
+            else PingKey.Write(GameConfigFolder, settings.NewPingKey);
+            settings.NewPingKey = 0;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { return; } // tried again later
+        catch (Exception ex) when (ex is System.Xml.XmlException or FormatException)
+        {
+            settings.NewPingKey = 0;
+            launchStatus = "Couldn't change the party ping key: the game's file with its keys is damaged.";
+        }
+        ReadPingKey();
+        if (capturingKey == 0) UpdatePttText();
+        SaveSettings();
+    }
 
     void UpdatePttText()
     {
         bool taken = settings.PlayerMenuKey == settings.PushToTalkKey || settings.PlayerMenuKey == settings.RangeKey;
         menuKeyButton.Text = $"{KeyName(settings.PlayerMenuKey)}  ({(taken ? "used for voice, click to change" : "click to change")})";
+        bool pingTaken = pingKey == settings.PushToTalkKey || pingKey == settings.RangeKey || pingKey == settings.PlayerMenuKey;
+        var pingName = pingKey switch { PingKey.NoKey => "None", PingKey.Other => "Set in the game", _ => KeyName(pingKey) };
+        pingKeyButton.Text = $"{pingName}  ({(settings.NewPingKey != 0 ? PingKey.GameIsOpen() ? "after you close the game" : "couldn't save it, trying again" : pingTaken ? "used for something else, click to change" : "click to change")})";
         pttButton.Text = $"{KeyName(settings.PushToTalkKey)}  (click to change)";
         rangeButton.Text = $"{KeyName(settings.RangeKey)}  (click to change)";
         pttHint.Text = $"Hold {KeyName(settings.PushToTalkKey)} to talk.   Range: {Protocol.RangeName(settings.VoiceRange)} ({KeyName(settings.RangeKey)})";
@@ -839,6 +895,7 @@ public sealed class MainForm : Form
         0x04 => "Middle mouse", 0x05 => "Mouse button 4", 0x06 => "Mouse button 5",
         >= 0x30 and <= 0x39 => ((char)vk).ToString(),
         0x02 => "Right mouse", 0x0D => "Enter", 0x20 => "Space",
+        0xA0 => "Left Shift", 0xA1 => "Right Shift", 0xA2 => "Left Ctrl", 0xA3 => "Right Ctrl", 0xA4 => "Left Alt", 0xA5 => "Right Alt",
         >= 0xBA and <= 0xE2 when (MapVirtualKey((uint)vk, 2) & 0x7FFF) is var c and > 32 => ((char)c).ToString(),
         _ => ((Keys)vk).ToString()
     };
@@ -852,14 +909,16 @@ public sealed class MainForm : Form
                 if (!IsKeyDown(vk)) continue;
                 if (vk != 0x1B) // Escape keeps the old key
                 {
-                    if (capturingKey == 3 && MenuKeyProblem(vk) is string problem)
+                    if (capturingKey == 4 && vk is >= 0x10 and <= 0x12) continue; // Shift, Ctrl or Alt: the left or right one follows
+                    if ((capturingKey == 3 ? MenuKeyProblem(vk) : capturingKey == 4 ? PingKeyProblem(vk) : null) is string problem)
                     {
-                        menuKeyButton.Text = $"Not {KeyName(vk)}, {problem}. Press another...";
+                        (capturingKey == 3 ? menuKeyButton : pingKeyButton).Text = $"Not {KeyName(vk)}, {problem}. Press another...";
                         break;
                     }
                     if (capturingKey == 1) settings.PushToTalkKey = vk;
                     else if (capturingKey == 2) settings.RangeKey = vk;
-                    else settings.PlayerMenuKey = vk;
+                    else if (capturingKey == 3) settings.PlayerMenuKey = vk;
+                    else SetPingKey(vk);
                 }
                 capturingKey = 0;
                 rangeKeyWasDown = true; // don't count the key that was just picked as a press
@@ -883,6 +942,11 @@ public sealed class MainForm : Form
         if (menuPressed && settings.PushToTalkKey != settings.PlayerMenuKey && settings.RangeKey != settings.PlayerMenuKey) RequestMenu(staff: false);
         if (DateTime.UtcNow - lastStatusPoll > TimeSpan.FromSeconds(15)) _ = PollStatus();
         if (DateTime.UtcNow > nextBuildCheck) _ = CheckGameBuild();
+        if (settings.NewPingKey != 0 && DateTime.UtcNow > nextPingKeyTry)
+        {
+            nextPingKeyTry = DateTime.UtcNow.AddSeconds(2);
+            SavePingKey();
+        }
         // A headset that was unplugged, or a microphone that was busy: try again every 10 seconds.
         if (audio.NeedsRestart && DateTime.UtcNow - lastAudioRetry > TimeSpan.FromSeconds(10))
         {
@@ -1004,11 +1068,12 @@ public sealed class MainForm : Form
             voice = new VoiceConnection(settings.ServerHost, settings.VoicePort, character, (byte)Math.Clamp(settings.VoiceRange, 0, 2));
             voice.VoiceReceived += (spk, gain, pan, opus) => audio.PlayVoice(spk, gain, pan, opus);
 
+            SavePingKey();
             var args = $"--connect={settings.ServerHost}:{settings.GamePort}";
             if (!string.IsNullOrEmpty(settings.GamePassword)) args += $" --password={settings.GamePassword}";
             var game = Process.Start(new ProcessStartInfo(exe, args) { WorkingDirectory = settings.Tes3mpFolder, UseShellExecute = false })!;
             menuKeyGuard.Reset();
-            menuKeyGuard.ChatKey = MenuKeyGuard.ReadChatKey(settings.Tes3mpFolder, Path.GetDirectoryName(AddonInstaller.UserConfigPath)!);
+            menuKeyGuard.ChatKey = MenuKeyGuard.ReadChatKey(settings.Tes3mpFolder, GameConfigFolder);
             gameProcess = game;
             playingCharacter = character;
 

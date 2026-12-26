@@ -20,6 +20,7 @@ public class Settings
     public int VolumePercent { get; set; } = 100;
     public int RangeKey { get; set; } = 0x06; // Mouse button 5 (XButton2): cycles whisper / normal / shout
     public int PlayerMenuKey { get; set; } = 0x48; // H: opens the player menu in game
+    public int NewPingKey { get; set; } // picked while the game was open: goes into the game's own file once it's closed (see PingKey)
     public int VoiceRange { get; set; } = Protocol.RangeNormal;
     public string DownloadWatchFolder { get; set; } = ""; // Get mods: watched instead of Downloads when set
     public Dictionary<string, string> CrcCache { get; set; } = new();
