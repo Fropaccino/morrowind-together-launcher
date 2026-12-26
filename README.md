@@ -6,6 +6,7 @@ The Windows launcher for Morrowind Together, a [TES3MP](https://github.com/TES3M
 - **H in game**: opens the server's player menu (not while you type in chat or have a menu open). Another key can be picked in Settings.
 - **Party ping key**: also in Settings. The game keeps that key itself, so the launcher changes it in the game's own file (`input_tes3mp.xml`), after the game is closed.
 - **Proximity voice chat**: push to talk, with whisper, normal and shout ranges. Players near you in game sound closer, and come from the left or right.
+- **Ping**: shows your connection time to the server, in green, yellow or red.
 - **Install game**: downloads TES3MP 0.8.1 and sets it up with your own copy of Morrowind. It adds [our own build](https://github.com/Fropaccino/tes3mp-occlusion) when one is offered (see below).
 - **Get mods**: opens the download page of each missing mod, then checks and unpacks the downloads.
 - **Graphics**: presets and every OpenMW setting, without editing files.

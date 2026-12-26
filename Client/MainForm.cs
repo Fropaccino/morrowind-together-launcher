@@ -59,6 +59,9 @@ public sealed class MainForm : Form
     readonly ThemedButton installButton = new() { Text = "Install game", Width = 106, Height = 28 };
     readonly ThemedButton reportButton = new() { Text = "Report a problem", Width = 130, Height = 28 };
     readonly Label onlineCaption = Theme.CaptionLabel("Online now");
+    readonly Label pingLabel = Theme.Label("", Theme.BodyBold);
+    bool pinging;
+    DateTime nextPing = DateTime.MinValue;
     readonly PlayerChips onlineChips = new();
     readonly RichTextBox newsBox = new() { ReadOnly = true, ScrollBars = RichTextBoxScrollBars.Vertical, BorderStyle = BorderStyle.None, TabStop = false, DetectUrls = true };
     string shownNews = "";
@@ -146,6 +149,8 @@ public sealed class MainForm : Form
         var side = new CardPanel { Bounds = new Rectangle(440, 156, 516, 404) };
         Controls.Add(side);
         onlineCaption.Location = new Point(18, 16); side.Controls.Add(onlineCaption);
+        pingLabel.AutoSize = false; pingLabel.TextAlign = ContentAlignment.MiddleRight;
+        pingLabel.Bounds = new Rectangle(358, 12, 140, 22); side.Controls.Add(pingLabel);
         onlineChips.Bounds = new Rectangle(18, 38, 480, 64); side.Controls.Add(onlineChips);
         onlineChips.SetEmpty("Checking...");
         side.Controls.Add(new Panel { Bounds = new Rectangle(18, 112, 480, 1), BackColor = Theme.Field });
@@ -828,6 +833,21 @@ public sealed class MainForm : Form
         SaveSettings();
     }
 
+    // The connection to the server, every 5 seconds.
+    async Task UpdatePing()
+    {
+        if (pinging || string.IsNullOrWhiteSpace(settings.ServerHost)) return;
+        pinging = true;
+        try
+        {
+            var ms = await ServerPing.Measure(settings.ServerHost, settings.AuthPort);
+            if (IsDisposed) return;
+            SetText(pingLabel, ms == null ? "" : $"Ping: {ms} ms");
+            pingLabel.ForeColor = ms < 100 ? Theme.Good : ms < 200 ? Theme.Gold : Theme.Bad;
+        }
+        finally { pinging = false; nextPing = DateTime.UtcNow.AddSeconds(5); }
+    }
+
     async Task PollStatus()
     {
         if (pollingStatus || string.IsNullOrWhiteSpace(settings.ServerHost)) return;
@@ -941,6 +961,7 @@ public sealed class MainForm : Form
         bool menuPressed = menuKeyGuard.Pressed(settings.PlayerMenuKey, GameInFront(), MenuKeyGuard.IsCursorVisible(), vk => (ushort)GetAsyncKeyState(vk));
         if (menuPressed && settings.PushToTalkKey != settings.PlayerMenuKey && settings.RangeKey != settings.PlayerMenuKey) RequestMenu(staff: false);
         if (DateTime.UtcNow - lastStatusPoll > TimeSpan.FromSeconds(15)) _ = PollStatus();
+        if (DateTime.UtcNow > nextPing) _ = UpdatePing();
         if (DateTime.UtcNow > nextBuildCheck) _ = CheckGameBuild();
         if (settings.NewPingKey != 0 && DateTime.UtcNow > nextPingKeyTry)
         {
