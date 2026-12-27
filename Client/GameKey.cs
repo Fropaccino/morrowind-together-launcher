@@ -6,15 +6,25 @@ using System.Xml.Linq;
 namespace TesVoice;
 
 /// <summary>
-/// The party ping key. The game itself keeps it, with its other keys, in input_tes3mp.xml next to openmw.cfg, and it can
-/// also be changed in the game (Options > Controls). So the launcher reads and writes that file instead of keeping a key
-/// of its own. The game writes the file when it closes, so a change has to wait until then.
+/// A key for something that only our build of the game has. The game itself keeps it, with its other keys, in
+/// input_tes3mp.xml next to openmw.cfg, and it can also be changed in the game (Options > Controls). So the launcher
+/// reads and writes that file instead of keeping a key of its own. The game writes the file when it closes, so a change
+/// has to wait until then.
 /// </summary>
-public static class PingKey
+public sealed class GameKey
 {
-    const int Action = 50;       // A_PartyPing in the game's actions.hpp; numbers from here on are the multiplayer actions
+    // The numbers are the ones in the game's actions.hpp.
+    public static readonly GameKey PartyPing = new(FirstOwnAction, "party ping key");
+    public static readonly GameKey QuestMenu = new(52, "quest menu key");
+
+    const int FirstOwnAction = 50; // numbers from here on are the multiplayer actions
     public const int NoKey = 0;  // nothing set
     public const int Other = -1; // something that isn't a key or a mouse button, like the mouse wheel
+
+    readonly int action;
+    public string Name { get; }
+
+    GameKey(int action, string name) { this.action = action; Name = name; }
 
     // What each action uses when the file doesn't say: scancode, or minus the mouse button.
     static readonly Dictionary<int, int> Defaults = new()
@@ -22,7 +32,7 @@ public static class PingKey
         [0] = 41, [2] = 69, [3] = -3, [4] = 53, [5] = 4, [6] = 7, [7] = 26, [8] = 22, [9] = 44, [10] = -1, [11] = 8, [12] = 20, [13] = 23, [14] = 13,
         [17] = 225, [18] = 45, [19] = 46, [20] = 47, [21] = 48, [23] = 57, [24] = 224, [25] = 62, [26] = 66, [28] = 9, [29] = 21, [30] = 43,
         [31] = 30, [32] = 31, [33] = 32, [34] = 33, [35] = 34, [36] = 35, [37] = 36, [38] = 37, [39] = 38, [40] = 39, [41] = 58, [42] = 68, [43] = 67,
-        [Action] = 10, [51] = 5
+        [50] = 10, [51] = 5, [52] = 15
     };
 
     static readonly Dictionary<int, string> ActionNames = new()
@@ -32,38 +42,38 @@ public static class PingKey
         [13] = "resting", [14] = "the journal", [17] = "running", [18] = "the previous spell", [19] = "the next spell", [20] = "the previous weapon",
         [21] = "the next weapon", [23] = "always run", [24] = "sneaking", [25] = "quick save", [26] = "quick load", [28] = "drawing your weapon",
         [29] = "readying magic", [30] = "changing the view", [41] = "the quick key menu", [42] = "hiding the HUD", [43] = "the debug window",
-        [44] = "looking around", [45] = "looking around", [51] = "the emote wheel"
+        [44] = "looking around", [45] = "looking around", [50] = "party pings", [51] = "the emote wheel", [52] = "the quest menu"
     };
 
     // ---- The game's file ----
 
-    /// <summary>The ping key as a Windows key code, or NoKey or Other. G when the game hasn't saved its keys yet.</summary>
-    public static int Read(string folder)
+    /// <summary>The key as a Windows key code, or NoKey or Other. Its default when the game hasn't saved its keys yet.</summary>
+    public int Read(string folder)
     {
         var bound = Bindings(OwnFile(folder));
-        if (bound.TryGetValue(Action, out var codes)) return ToWindows(codes[0]);
+        if (bound.TryGetValue(action, out var codes)) return ToWindows(codes[0]);
         // The game gives the action its default key when that's free.
-        return bound.Where(b => b.Key != Action).Any(b => b.Value.Contains(Defaults[Action])) ? NoKey : ToWindows(Defaults[Action]);
+        return bound.Any(b => b.Value.Contains(Defaults[action])) ? NoKey : ToWindows(Defaults[action]);
     }
 
-    /// <summary>Why the game can't use this key for pings, or null when it can.</summary>
-    public static string? Problem(string folder, int vk)
+    /// <summary>Why the game can't use this key for it, or null when it can.</summary>
+    public string? Problem(string folder, int vk)
     {
         int code = ToGame(vk);
         if (code == 0) return "the game can't use it";
         if (code is 41 or 60 or 61 or 67 or 227 or 231) return "the game uses it"; // Escape, F3, F4, F10 and the Windows keys
         var bound = Bindings(Source(folder));
-        if (bound.TryGetValue(Action, out var now) && now.Contains(code)) return null; // it is that key already
-        foreach (var (action, codes) in Defaults)
-            if (!bound.ContainsKey(action)) bound[action] = new() { codes };
-        foreach (var (action, codes) in bound)
-            if (action != Action && codes.Contains(code))
-                return "it's for " + ActionNames.GetValueOrDefault(action, action is >= 31 and <= 40 ? "a quick key" : "something else");
+        if (bound.TryGetValue(action, out var now) && now.Contains(code)) return null; // it is that key already
+        foreach (var (other, codes) in Defaults)
+            if (!bound.ContainsKey(other)) bound[other] = new() { codes };
+        foreach (var (other, codes) in bound)
+            if (other != action && codes.Contains(code))
+                return "it's for " + ActionNames.GetValueOrDefault(other, other is >= 31 and <= 40 ? "a quick key" : "something else");
         return null;
     }
 
     /// <summary>Puts the key in the game's file. Only while the game is closed: see GameIsOpen.</summary>
-    public static void Write(string folder, int vk)
+    public void Write(string folder, int vk)
     {
         int code = ToGame(vk);
         if (code == 0) return;
@@ -74,16 +84,16 @@ public static class PingKey
         {
             doc = XDocument.Load(source);
             // The game's first start does the same: newer versions of OpenMW use these numbers for something else.
-            if (source != OwnFile(folder)) doc.Root!.Elements("Control").Where(c => ActionOf(c) >= Action).Remove();
+            if (source != OwnFile(folder)) doc.Root!.Elements("Control").Where(c => ActionOf(c) >= FirstOwnAction).Remove();
         }
 
-        var control = doc.Root!.Elements("Control").FirstOrDefault(c => ActionOf(c) == Action);
+        var control = doc.Root!.Elements("Control").FirstOrDefault(c => ActionOf(c) == action);
         if (control == null)
         {
-            control = new XElement("Control", new XAttribute("name", Action), new XAttribute("autoChangeDirectionOnLimitsAfterStop", "false"),
+            control = new XElement("Control", new XAttribute("name", action), new XAttribute("autoChangeDirectionOnLimitsAfterStop", "false"),
                 new XAttribute("autoReverseToInitialValue", "true"), new XAttribute("initialValue", "0"), new XAttribute("stepSize", "MAX"),
                 new XAttribute("stepsPerSeconds", "MAX"),
-                new XElement("Channel", new XAttribute("number", Action), new XAttribute("direction", "DIRECT"), new XAttribute("percentage", "1")));
+                new XElement("Channel", new XAttribute("number", action), new XAttribute("direction", "DIRECT"), new XAttribute("percentage", "1")));
             doc.Root.Add(control);
         }
         control.Elements().Where(e => e.Name.LocalName is "KeyBinder" or "MouseButtonBinder" or "MouseWheelBinder").Remove(); // a controller button stays
@@ -126,7 +136,7 @@ public static class PingKey
             foreach (var control in XDocument.Load(file).Root!.Elements("Control"))
             {
                 int action = ActionOf(control);
-                if (shared && action >= Action) continue;
+                if (shared && action >= FirstOwnAction) continue;
                 var codes = new List<int>();
                 foreach (var e in control.Elements())
                 {
