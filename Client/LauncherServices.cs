@@ -310,8 +310,9 @@ public static class AddonInstaller
 }
 
 /// <summary>
-/// Types the character name into TES3MP's "Name" box once it appears. TES3MP has no command-line
-/// option for the name, so we watch the client log for the moment the world loads, then type.
+/// Gets the character name into the game. Our own build (from build 23) reads it from NameVariable and
+/// shows no name box; it says so in its log. Other builds have no option for the name, so there we watch
+/// the client log for the moment the world loads, then type it into the "Name" box.
 /// </summary>
 public static class NameTyper
 {
@@ -326,6 +327,11 @@ public static class NameTyper
     [StructLayout(LayoutKind.Sequential)] struct MOUSEINPUT { public int dx, dy; public uint mouseData, dwFlags, time; public IntPtr dwExtraInfo; }
     const uint INPUT_KEYBOARD = 1, KEYEVENTF_KEYUP = 2, KEYEVENTF_UNICODE = 4, KEYEVENTF_SCANCODE = 8;
     const ushort SC_BACKSPACE = 0x0E, SC_ENTER = 0x1C;
+
+    /// <summary>Environment variable with the character name, read by our game (apps/openmw/mwmp/Main.cpp).</summary>
+    public const string NameVariable = "MT_CHARACTER_NAME";
+    const string NameTaken = "Character name from the launcher:";
+    public const string LoggingIn = "Logging you in...";
 
     public static string LogDir => Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.MyDocuments), "My Games", "OpenMW");
 
@@ -360,7 +366,14 @@ public static class NameTyper
         }
 
         status("Waiting for the game to load...");
-        if (!await WaitFor("New global map tile", deadline - DateTime.Now)) { status("Couldn't detect the name box. Type your name in the game."); return; }
+        if (!await WaitFor("New global map tile", deadline - DateTime.Now)) { status("The game is taking long to load. If it asks for a name, type your character's name."); return; }
+
+        // The game writes this line while it starts, so it's there by now if there won't be a name box.
+        if (text.ToString().Contains(NameTaken))
+        {
+            status(LoggingIn);
+            return;
+        }
 
         // The name box opens a moment after the map loads. Type early and retry quickly:
         // each try clears the box first, so a try that lands too early does no harm.
@@ -378,7 +391,7 @@ public static class NameTyper
             await TypeName(name, ct);
             if (await WaitFor("Sending ID_PLAYER_BASEINFO to server", TimeSpan.FromMilliseconds(attempt < 4 ? 500 : 1200)))
             {
-                status("Entered your name. Logging you in...");
+                status("Entered your name. " + LoggingIn);
                 return;
             }
         }

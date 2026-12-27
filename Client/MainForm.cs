@@ -1120,7 +1120,9 @@ public sealed class MainForm : Form
             SaveGameKeys();
             var args = $"--connect={settings.ServerHost}:{settings.GamePort}";
             if (!string.IsNullOrEmpty(settings.GamePassword)) args += $" --password={settings.GamePassword}";
-            var game = Process.Start(new ProcessStartInfo(exe, args) { WorkingDirectory = settings.Tes3mpFolder, UseShellExecute = false })!;
+            var start = new ProcessStartInfo(exe, args) { WorkingDirectory = settings.Tes3mpFolder, UseShellExecute = false };
+            start.Environment[NameTyper.NameVariable] = character; // our game logs in with this and shows no name box
+            var game = Process.Start(start)!;
             menuKeyGuard.Reset();
             menuKeyGuard.ChatKey = MenuKeyGuard.ReadChatKey(settings.Tes3mpFolder, GameConfigFolder);
             gameProcess = game;
@@ -1136,7 +1138,7 @@ public sealed class MainForm : Form
                 try
                 {
                     await NameTyper.Run(game, character, s => launchStatus = s, ct);
-                    if (isNew && launchStatus.StartsWith("Entered")) launchStatus = $"Creating {character}: choose race, class and birthsign in game. You only do this once.";
+                    if (isNew && launchStatus.EndsWith(NameTyper.LoggingIn)) launchStatus = $"Creating {character}: choose race, class and birthsign in game. You only do this once.";
                 }
                 catch (OperationCanceledException) { }
                 catch (Exception ex) { launchStatus = "Couldn't enter your name automatically (" + ex.Message + "). Type it in the game."; }

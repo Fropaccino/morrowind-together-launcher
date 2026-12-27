@@ -2,7 +2,7 @@
 
 The Windows launcher for Morrowind Together, a [TES3MP](https://github.com/TES3MP/TES3MP) 0.8.1 server for Morrowind.
 
-- **Play**: signs in with Discord, picks your character, checks your mods and plugin order against the server's, starts the game and types your character name in. Each character shows its level, race, class and playtime.
+- **Play**: signs in with Discord, picks your character, checks your mods and plugin order against the server's, starts the game and logs you in as that character. Each character shows its level, race, class and playtime.
 - **H in game**: opens the server's player menu (not while you type in chat or have a menu open). Another key can be picked in Settings.
 - **Party ping key and quest menu key**: also in Settings. The game keeps those keys itself, so the launcher changes them in the game's own file (`input_tes3mp.xml`), after the game is closed.
 - **Proximity voice chat**: push to talk, with whisper, normal and shout ranges. Players near you in game sound closer, and come from the left or right.
