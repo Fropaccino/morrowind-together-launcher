@@ -68,6 +68,19 @@ public sealed class AuthClient
         catch { return null; }
     }
 
+    /// <summary>What to show on the player's Discord profile, or null if the server can't be reached (or is older than this).</summary>
+    public async Task<DiscordPresence.Lines?> GetProfileLines(string token, string character)
+    {
+        try
+        {
+            using var msg = new HttpRequestMessage(HttpMethod.Get, baseUrl + "/api/profile?character=" + Uri.EscapeDataString(character));
+            msg.Headers.Authorization = new("Bearer", token);
+            using var r = await http.SendAsync(msg);
+            return r.IsSuccessStatusCode ? await r.Content.ReadFromJsonAsync<DiscordPresence.Lines>(JsonOpts) : null;
+        }
+        catch { return null; }
+    }
+
     public async Task<ServerConfig?> GetConfig()
     {
         try { return await http.GetFromJsonAsync<ServerConfig>(baseUrl + "/api/config", JsonOpts); }
