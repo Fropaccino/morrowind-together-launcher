@@ -274,7 +274,7 @@ public sealed class MainForm : Form
         foreach (var c in new Control[] { hostBox, gamePortBox, voicePortBox, authPortBox, passwordBox, folderBox }) Theme.StyleInput(c);
         volumeBar.BackColor = Theme.Bg;
 
-        var grid = new TableLayoutPanel { ColumnCount = 2, AutoSize = true, BackColor = Theme.Bg };
+        var grid = new TableLayoutPanel { Location = new Point(f.Padding.Left, f.Padding.Top), ColumnCount = 2, AutoSize = true, BackColor = Theme.Bg };
         void Section(string title)
         {
             var l = Theme.CaptionLabel(title);
