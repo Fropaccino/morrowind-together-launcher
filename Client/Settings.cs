@@ -24,6 +24,7 @@ public class Settings
     public int NewPingKey { get; set; } // picked while the game was open: goes into the game's own file once it's closed (see GameKey)
     public int NewQuestKey { get; set; } // the same for the quest menu
     public int VoiceRange { get; set; } = Protocol.RangeNormal;
+    public bool DiscordProfile { get; set; } = true; // show on the player's Discord profile where they are in the game
     public string DownloadWatchFolder { get; set; } = ""; // Get mods: watched instead of Downloads when set
     public Dictionary<string, string> CrcCache { get; set; } = new();
 

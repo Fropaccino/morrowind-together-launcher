@@ -20,6 +20,7 @@ public sealed class MainForm : Form
     readonly AudioEngine audio = new();
     VoiceConnection? voice;
     VoiceSurroundings? surroundings;
+    readonly DiscordPresence discordProfile = new();
     AuthClient.ServerConfig? serverCfg;
     volatile bool talking;
     int capturingKey;              // 0 none, 1 push-to-talk, 2 voice range, 3 player menu, 4 party ping, 5 quest menu
@@ -93,6 +94,7 @@ public sealed class MainForm : Form
     readonly ThemedButton rangeButton = new() { Width = 320 };
     readonly ThemedButton menuKeyButton = new() { Width = 320 };
     readonly TrackBar volumeBar = new() { Minimum = 0, Maximum = 200, TickFrequency = 25, Width = 320, TickStyle = TickStyle.None };
+    readonly CheckBox profileBox = new() { Text = "Show that I'm playing, and where", AutoSize = true, ForeColor = Theme.Text, BackColor = Theme.Bg };
     readonly MeterBar micMeter = new() { Width = 320 };
     readonly System.Windows.Forms.Timer uiTimer = new() { Interval = 30 };
 
@@ -198,12 +200,14 @@ public sealed class MainForm : Form
         micBox.Items.AddRange(mics.Count > 0 ? mics.ToArray() : new object[] { "(no microphone found)" });
         micBox.SelectedIndex = Math.Clamp(settings.MicDevice, 0, micBox.Items.Count - 1);
         volumeBar.Value = Math.Clamp(settings.VolumePercent, 0, 200);
+        profileBox.Checked = settings.DiscordProfile;
         SetCharacterList(new List<string>());
         ReadGameKeys();
         UpdatePttText();
         UpdateDiscordRow();
 
         micBox.SelectedIndexChanged += (_, _) => { SaveSettings(); audio.Start(micBox.SelectedIndex, volumeBar.Value / 100f); };
+        profileBox.CheckedChanged += (_, _) => SaveSettings();
         volumeBar.ValueChanged += (_, _) => audio.Volume = volumeBar.Value / 100f;
         pttButton.Click += (_, _) => CaptureKey(1, pttButton);
         rangeButton.Click += (_, _) => CaptureKey(2, rangeButton);
@@ -250,7 +254,7 @@ public sealed class MainForm : Form
             try { await RefreshServer(); }
             finally { started = true; }
         };
-        FormClosing += (_, _) => { SaveSettings(); typerCts?.Cancel(); voice?.Dispose(); surroundings?.Dispose(); audio.Dispose(); };
+        FormClosing += (_, _) => { SaveSettings(); typerCts?.Cancel(); voice?.Dispose(); surroundings?.Dispose(); discordProfile.Dispose(); audio.Dispose(); };
     }
 
     void BuildSettingsForm()
@@ -325,6 +329,7 @@ public sealed class MainForm : Form
         Row("Player menu key", menuKeyButton);
         Row("Party ping key", pingKey.Button);
         Row("Quest menu key", questKey.Button);
+        Row("Discord profile", profileBox);
 
         var done = new ThemedButton { Text = "Done", Width = 110, Height = 32, Primary = true, DialogResult = DialogResult.OK, Font = Theme.BodyBold };
         var doneRow = Flow(done); doneRow.Anchor = AnchorStyles.Right; doneRow.Margin = new Padding(0, 16, 0, 0);
@@ -333,6 +338,17 @@ public sealed class MainForm : Form
         settingsDone = done;
         f.AcceptButton = done;
         f.CancelButton = done;
+        // Taller than the screen (a small laptop, or Windows set to 150%): scroll instead of losing the Done button.
+        f.Load += (_, _) =>
+        {
+            var room = Screen.FromControl(this).WorkingArea;
+            if (f.AutoScroll || f.Height <= room.Height) return;
+            var width = f.Width + SystemInformation.VerticalScrollBarWidth;
+            f.AutoSize = false;
+            f.AutoScroll = true;
+            f.Size = new Size(width, room.Height);
+            f.Top = room.Top;
+        };
     }
 
     AuthClient? auth;
@@ -1037,6 +1053,7 @@ public sealed class MainForm : Form
         settings.Tes3mpFolder = folderBox.Text.Trim();
         settings.MicDevice = Math.Max(0, micBox.SelectedIndex);
         settings.VolumePercent = volumeBar.Value;
+        settings.DiscordProfile = profileBox.Checked;
         try { settings.Save(); } catch { }
     }
 
@@ -1141,6 +1158,11 @@ public sealed class MainForm : Form
             menuKeyGuard.ChatKey = MenuKeyGuard.ReadChatKey(settings.Tes3mpFolder, GameConfigFolder);
             gameProcess = game;
             playingCharacter = character;
+            if (serverCfg.Enabled)
+            {
+                var (server, token) = (Auth, settings.AuthToken);
+                _ = discordProfile.Follow(serverCfg.DiscordClientId, game, () => settings.DiscordProfile, () => server.GetProfileLines(token, character));
+            }
 
             try { Clipboard.SetText(character); } catch { }
             if (isNew) settings.PendingNewCharacter = false; // the server now knows it's yours
