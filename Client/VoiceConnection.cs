@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Net;
 using System.Net.Sockets;
 
@@ -12,6 +13,10 @@ public sealed class VoiceConnection : IDisposable
     ushort seq;
 
     public event Action<byte, float, float, byte[]>? VoiceReceived; // speaker, gain, pan, opus
+    readonly ConcurrentDictionary<byte, string> speakerNames = new();
+    /// <summary>The character with this speaker number, or null (relays before 2026-12-27 don't say).</summary>
+    public string? NameOf(byte speaker) => speakerNames.GetValueOrDefault(speaker);
+
     public DateTime LastStatus { get; private set; } = DateTime.MinValue;
     public bool MatchedInGame { get; private set; }
     public int PlayersInGame { get; private set; }
@@ -71,6 +76,10 @@ public sealed class VoiceConnection : IDisposable
                 MatchedInGame = matched;
                 PlayersInGame = count;
                 LinkedName = linked;
+            }
+            else if (Protocol.ParseSpeaker(p, out var speaker, out var speakerName))
+            {
+                speakerNames[speaker] = speakerName;
             }
             else
             {

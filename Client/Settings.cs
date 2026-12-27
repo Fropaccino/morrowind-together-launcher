@@ -18,6 +18,7 @@ public class Settings
     public int MicDevice { get; set; } = 0;
     public int PushToTalkKey { get; set; } = 0x05; // Mouse button 4 (XButton1)
     public int VolumePercent { get; set; } = 100;
+    public bool VoiceEffects { get; set; } = true; // echo in caves, muffled through walls and under water
     public int RangeKey { get; set; } = 0x06; // Mouse button 5 (XButton2): cycles whisper / normal / shout
     public int PlayerMenuKey { get; set; } = 0x48; // H: opens the player menu in game
     public int NewPingKey { get; set; } // picked while the game was open: goes into the game's own file once it's closed (see GameKey)

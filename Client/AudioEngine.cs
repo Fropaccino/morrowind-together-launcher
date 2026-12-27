@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Runtime.InteropServices;
 using Concentus;
 using Concentus.Enums;
 using NAudio.Wave;
@@ -13,7 +14,10 @@ public sealed class AudioEngine : IDisposable
 
     WaveInEvent? waveIn;
     WaveOutEvent? waveOut;
-    readonly MixingSampleProvider mixer = new(WaveFormat.CreateIeeeFloatWaveFormat(Rate, 2)) { ReadFully = true };
+    // Left, right, and what goes to the echo of the room (see RoomEcho)
+    static readonly WaveFormat VoiceFormat = WaveFormat.CreateIeeeFloatWaveFormat(Rate, 3);
+    readonly MixingSampleProvider mixer = new(VoiceFormat) { ReadFully = true };
+    readonly RoomEcho room;
     VolumeSampleProvider? master;
     readonly IOpusEncoder encoder;
     readonly short[] frame = new short[Frame];
@@ -29,11 +33,13 @@ public sealed class AudioEngine : IDisposable
     {
         public required IOpusDecoder Decoder;
         public required BufferedWaveProvider Buffer;
+        public readonly VoiceMuffler Muffler = new();
         public DateTime LastHeard;
     }
 
     public AudioEngine()
     {
+        room = new RoomEcho(mixer);
         encoder = OpusCodecFactory.CreateEncoder(Rate, 1, OpusApplication.OPUS_APPLICATION_VOIP);
         encoder.Bitrate = 24000;
     }
@@ -68,7 +74,7 @@ public sealed class AudioEngine : IDisposable
         Stop();
         Problem = null;
         NeedsRestart = false;
-        master = new VolumeSampleProvider(mixer) { Volume = volume };
+        master = new VolumeSampleProvider(room) { Volume = volume };
         try
         {
             var o = new WaveOutEvent { DesiredLatency = 100 };
@@ -139,11 +145,14 @@ public sealed class AudioEngine : IDisposable
         }
     }
 
-    public void PlayVoice(byte speakerId, float gain, float pan, ReadOnlySpan<byte> opus)
+    /// <summary>The place we're in, for the echo of the voices we hear.</summary>
+    public void SetRoom(VoiceRoom place) => room.SetRoom(place);
+
+    public void PlayVoice(byte speakerId, float gain, float pan, ReadOnlySpan<byte> opus, VoicePath path = default)
     {
         var spk = speakers.GetOrAdd(speakerId, _ =>
         {
-            var buf = new BufferedWaveProvider(new WaveFormat(Rate, 16, 2))
+            var buf = new BufferedWaveProvider(VoiceFormat)
             {
                 BufferDuration = TimeSpan.FromMilliseconds(600),
                 DiscardOnBufferOverflow = true,
@@ -162,14 +171,21 @@ public sealed class AudioEngine : IDisposable
         // Constant-power pan: pan -1 = left, +1 = right.
         double angle = (Math.Clamp(pan, -1f, 1f) + 1) * Math.PI / 4;
         float gl = gain * (float)Math.Cos(angle) * 1.414f, gr = gain * (float)Math.Sin(angle) * 1.414f;
-        var bytes = new byte[n * 4];
+        // An echo fills the whole place, so it fades less with distance than the voice itself.
+        float ge = MathF.Pow(Math.Max(0, gain), 0.7f);
+
+        var voice = new float[n];
+        for (int i = 0; i < n; i++) voice[i] = pcm[i] / 32768f;
+        spk.Muffler.Process(voice, path);
+
+        var samples = new float[n * 3];
         for (int i = 0; i < n; i++)
         {
-            short l = (short)Math.Clamp(pcm[i] * gl, short.MinValue, short.MaxValue);
-            short r = (short)Math.Clamp(pcm[i] * gr, short.MinValue, short.MaxValue);
-            BitConverter.TryWriteBytes(bytes.AsSpan(i * 4), l);
-            BitConverter.TryWriteBytes(bytes.AsSpan(i * 4 + 2), r);
+            samples[i * 3] = Math.Clamp(voice[i] * gl, -1f, 1f);
+            samples[i * 3 + 1] = Math.Clamp(voice[i] * gr, -1f, 1f);
+            samples[i * 3 + 2] = voice[i] * ge;
         }
+        var bytes = MemoryMarshal.AsBytes(samples.AsSpan()).ToArray();
         // Keep latency low: if a burst piled up, drop the backlog.
         if (spk.Buffer.BufferedDuration > TimeSpan.FromMilliseconds(300)) spk.Buffer.ClearBuffer();
         spk.Buffer.AddSamples(bytes, 0, bytes.Length);

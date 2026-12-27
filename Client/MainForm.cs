@@ -19,6 +19,7 @@ public sealed class MainForm : Form
     readonly Settings settings = Settings.Load();
     readonly AudioEngine audio = new();
     VoiceConnection? voice;
+    VoiceSurroundings? surroundings;
     AuthClient.ServerConfig? serverCfg;
     volatile bool talking;
     int capturingKey;              // 0 none, 1 push-to-talk, 2 voice range, 3 player menu, 4 party ping, 5 quest menu
@@ -249,7 +250,7 @@ public sealed class MainForm : Form
             try { await RefreshServer(); }
             finally { started = true; }
         };
-        FormClosing += (_, _) => { SaveSettings(); typerCts?.Cancel(); voice?.Dispose(); audio.Dispose(); };
+        FormClosing += (_, _) => { SaveSettings(); typerCts?.Cancel(); voice?.Dispose(); surroundings?.Dispose(); audio.Dispose(); };
     }
 
     void BuildSettingsForm()
@@ -317,6 +318,9 @@ public sealed class MainForm : Form
         Row("Push-to-talk", pttButton);
         Row("Voice range key", rangeButton);
         Row("Voice volume", volumeBar);
+        var effects = new CheckBox { Text = "Echo in caves and tombs, muffled through walls and under water", Checked = settings.VoiceEffects, AutoSize = true, ForeColor = Theme.Text, BackColor = Theme.Bg };
+        effects.CheckedChanged += (_, _) => settings.VoiceEffects = effects.Checked;
+        Row("Voice effects", effects);
         Section("In game");
         Row("Player menu key", menuKeyButton);
         Row("Party ping key", pingKey.Button);
@@ -1115,13 +1119,23 @@ public sealed class MainForm : Form
 
             voice?.Dispose();
             voice = new VoiceConnection(settings.ServerHost, settings.VoicePort, character, (byte)Math.Clamp(settings.VoiceRange, 0, 2));
-            voice.VoiceReceived += (spk, gain, pan, opus) => audio.PlayVoice(spk, gain, pan, opus);
+            surroundings?.Dispose();
+            surroundings = null;
+            try { surroundings = new VoiceSurroundings(); } catch (System.Net.Sockets.SocketException) { } // voice works without it
+            var (link, places) = (voice, surroundings);
+            link.VoiceReceived += (spk, gain, pan, opus) =>
+            {
+                var here = settings.VoiceEffects ? places : null;
+                audio.SetRoom(here?.Room ?? default);
+                audio.PlayVoice(spk, gain, pan, opus, here?.PathTo(link.NameOf(spk)) ?? default);
+            };
 
             SaveGameKeys();
             var args = $"--connect={settings.ServerHost}:{settings.GamePort}";
             if (!string.IsNullOrEmpty(settings.GamePassword)) args += $" --password={settings.GamePassword}";
             var start = new ProcessStartInfo(exe, args) { WorkingDirectory = settings.Tes3mpFolder, UseShellExecute = false };
             start.Environment[NameTyper.NameVariable] = character; // our game logs in with this and shows no name box
+            if (places != null) start.Environment[VoiceSurroundings.PortVariable] = places.Port.ToString();
             var game = Process.Start(start)!;
             menuKeyGuard.Reset();
             menuKeyGuard.ChatKey = MenuKeyGuard.ReadChatKey(settings.Tes3mpFolder, GameConfigFolder);

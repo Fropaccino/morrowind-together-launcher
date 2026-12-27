@@ -49,6 +49,10 @@ The Morrowind Together server only accepts the official launcher, so a build you
 
 NPCs in doorways block the way less with a smaller collision box. When the server's mod list has the setting `Launcher|character width=22` (half the width; the game's own is about 29), Play copies the player's own skeleton meshes to `mods\_SlimCharacters` with a box of that size. Without the setting, the game's own sizes are used. No game files are downloaded for this.
 
+## Voices that fit the place
+
+From build 24 on, the game tells the launcher how voices should sound where the player is: how much the place echoes, who is behind a wall and who is under water. It sends that to 127.0.0.1, on the port that Play passes in `MT_VOICE_PORT` (see `Client/VoiceSurroundings.cs` for the format). `Client/VoiceEffects.cs` makes the sound. Players can switch it off in Settings.
+
 ## What's in here
 
 | Folder | Contents |
