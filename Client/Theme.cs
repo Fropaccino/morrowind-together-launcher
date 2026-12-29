@@ -133,6 +133,31 @@ sealed class ThemedButton : Button
     }
 }
 
+/// <summary>A check box that can still be read when it's greyed out: Windows writes that text darker than our background.</summary>
+sealed class ThemedCheckBox : CheckBox
+{
+    public ThemedCheckBox()
+    {
+        AutoSize = true;
+        ForeColor = Theme.Text;
+        BackColor = Theme.Bg;
+        Font = Theme.Body;
+        FlatStyle = FlatStyle.Flat;
+    }
+
+    protected override void OnPaint(PaintEventArgs e)
+    {
+        base.OnPaint(e);
+        if (Enabled) return;
+        const TextFormatFlags flags = TextFormatFlags.VerticalCenter | TextFormatFlags.Left | TextFormatFlags.NoPadding;
+        int width = TextRenderer.MeasureText(e.Graphics, Text, Font, Size.Empty, flags).Width;
+        var text = new Rectangle(Width - width - LogicalToDeviceUnits(2), 0, width + LogicalToDeviceUnits(2), Height);
+        using var bg = new SolidBrush(BackColor);
+        e.Graphics.FillRectangle(bg, text);
+        TextRenderer.DrawText(e.Graphics, Text, Font, text, Theme.Muted, flags);
+    }
+}
+
 /// <summary>Simple level meter (mic input).</summary>
 sealed class MeterBar : Control
 {

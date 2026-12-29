@@ -679,9 +679,9 @@ public sealed class MainForm : Form
     {
         UpdateCharacterInfo();
         if (launchStatus.Length > 0 && !launchStatus.StartsWith("Tip:")) return;
-        if (DiscordRequired && !SignedIn) launchStatus = "Tip: sign in with Discord to see your characters.";
-        else if (characterBox.Items.Count == 0) launchStatus = "Tip: click New character to make your first character.";
-        else if (SelectedIsNew) launchStatus = $"Tip: press Play to create {characterBox.SelectedItem}. You'll pick race, class and birthsign in game, once.";
+        if (DiscordRequired && !SignedIn) launchStatus = "Tip: Sign in with Discord to see your characters.";
+        else if (characterBox.Items.Count == 0) launchStatus = "Tip: Click New character to make your first character.";
+        else if (SelectedIsNew) launchStatus = $"Tip: Press Play to create {characterBox.SelectedItem}. You'll pick race, class and birthsign in game, once.";
         else launchStatus = "";
     }
 
@@ -709,7 +709,7 @@ public sealed class MainForm : Form
         var title = Theme.Label($"Delete {name}?", Theme.Title, Theme.Bad);
         title.Font = new Font(Theme.Title.FontFamily, 15f, FontStyle.Bold);
         var info = Theme.Label(
-            $"{name}'s level, items, quests and claimed chests will be gone, and the name becomes free for anyone.\n\n" +
+            $"{name}'s level, items, quests and claimed house will be gone, and the name becomes free for anyone.\n\n" +
             "Type the name below to confirm.", Theme.Body, Theme.Muted);
         info.MaximumSize = new Size(340, 0);
         info.Margin = new Padding(0, 6, 0, 12);
@@ -868,7 +868,8 @@ public sealed class MainForm : Form
         }
         pttButton.Text = $"{KeyName(settings.PushToTalkKey)}  (click to change)";
         rangeButton.Text = $"{KeyName(settings.RangeKey)}  (click to change)";
-        pttHint.Text = $"Hold {KeyName(settings.PushToTalkKey)} to talk.   Range: {Protocol.RangeName(settings.VoiceRange)} ({KeyName(settings.RangeKey)})";
+        static string Short(int vk) => KeyName(vk).Replace("Mouse button", "Mouse"); // there's little room next to the buttons
+        pttHint.Text = $"Hold {Short(settings.PushToTalkKey)} to talk.   Range: {Protocol.RangeName(settings.VoiceRange)} ({Short(settings.RangeKey)})";
     }
 
     // Whisper -> normal -> shout -> whisper.

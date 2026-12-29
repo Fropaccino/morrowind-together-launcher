@@ -690,9 +690,11 @@ public static class ContentSetup
             string why = firstError is UnauthorizedAccessException || firstError is IOException
                 ? "Windows didn't allow it. If TES3MP is in Program Files, move it somewhere like C:\\Games\\TES3MP. If Windows Security said it blocked a change (Controlled folder access), allow Morrowind Together Launcher there, or move TES3MP out of Documents or Desktop."
                 : firstError?.Message ?? "";
-            return new(created, failed, $"Couldn't make {failed} mod folder(s) in {mods}. {why}");
+            return new(created, failed, $"Couldn't make {(failed == 1 ? "a mod folder" : $"{failed} mod folders")} in {mods}. {why}");
         }
-        return new(created, 0, created > 0 ? $"Made {created} mod folder(s) in {mods}, each with a download link inside." : null);
+        return new(created, 0, created == 0 ? null
+            : created == 1 ? $"Made a mod folder in {mods}, with a download link inside."
+            : $"Made {created} mod folders in {mods}, each with a download link inside.");
     }
 
     /// <summary>

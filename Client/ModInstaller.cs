@@ -299,7 +299,7 @@ public static class ModInstaller
                     File.Move(src, dest, true);
                 }
             }
-            return $"{mod.Title} installed in {target} ({done} files).";
+            return $"{mod.Title} installed in {target} ({(done == 1 ? "1 file" : $"{done} files")}).";
         }
         finally
         {

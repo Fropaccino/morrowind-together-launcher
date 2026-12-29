@@ -150,7 +150,7 @@ sealed class GetModsDialog : Form
         RenderRows();
         int missing = mods.Count(m => states[m].State != ModInstaller.State.Installed);
         openPages.Enabled = missing > 0;
-        if (!busy) status.Text = missing == 0 ? "You have every mod the server needs. You can close this and press Play." : $"{missing} mod(s) to get.";
+        if (!busy) status.Text = missing == 0 ? "You have every mod the server needs. You can close this and press Play." : $"{missing} {(missing == 1 ? "mod" : "mods")} to get.";
     }
 
     void RenderRows()
@@ -199,7 +199,8 @@ sealed class GetModsDialog : Form
             Open(url);
             await Task.Delay(600);
         }
-        if (!busy) status.Text = $"Opened {todo.Count} page(s). Click Manual download on each; this window picks up the files.";
+        if (!busy) status.Text = todo.Count == 1 ? "Opened its page. Click Manual download there; this window picks up the file."
+            : $"Opened {todo.Count} pages. Click Manual download on each; this window picks up the files.";
     }
 
     // Archives already in Downloads whose name carries the Nexus number of a mod that's still missing.

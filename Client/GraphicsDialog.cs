@@ -169,11 +169,7 @@ sealed class GraphicsDialog : Form
     readonly Label fontSizeLabel = Theme.Label("", Theme.Body, Theme.Muted);
     readonly Label status = Theme.Label("", Theme.Body, Theme.Muted);
 
-    static CheckBox Check(string text) => new()
-    {
-        Text = text, AutoSize = true, ForeColor = Theme.Text, BackColor = Theme.Bg, Font = Theme.Body,
-        FlatStyle = FlatStyle.Flat, Margin = new Padding(0, 3, 0, 3)
-    };
+    static CheckBox Check(string text) => new ThemedCheckBox { Text = text, Margin = new Padding(0, 3, 0, 3) };
 
     static TrackBar Track(int min, int max) => new()
     {
@@ -402,6 +398,7 @@ sealed class GraphicsDialog : Form
         }
         Section("Presets");
         Full(Flow(presets.ToArray()));
+        grid.Margin = new Padding(0, 0, 24, 12);
         outer.Controls.Add(grid); outer.SetColumnSpan(grid, 2);
 
         // Left column.

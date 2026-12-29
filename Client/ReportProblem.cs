@@ -71,10 +71,10 @@ static class ReportProblem
         var box = new TextBox { Multiline = true, AcceptsReturn = true, Width = 440, Height = 130, MaxLength = 1500, ScrollBars = ScrollBars.Vertical };
         Theme.StyleInput(box);
         var log = NewestLog();
-        var withLog = new CheckBox
+        var withLog = new ThemedCheckBox
         {
             Text = log == null ? "No game log found on this PC" : $"Send the log of my last game ({log.CreationTime:MMM d, h:mm tt})",
-            Checked = log != null, Enabled = log != null, AutoSize = true, ForeColor = Theme.Text, Margin = new Padding(0, 10, 0, 0)
+            Checked = log != null, Enabled = log != null, Margin = new Padding(0, 10, 0, 0)
         };
         var note = Theme.Label("The log is what the game wrote down while it ran: places, errors and mods. It helps to find crashes.", Theme.Body, Theme.Muted);
         note.MaximumSize = new Size(440, 0);
