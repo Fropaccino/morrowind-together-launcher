@@ -87,6 +87,70 @@ sealed class GraphicsConfig
     public void Set(string section, string key, bool value) => Set(section, key, value ? "true" : "false");
     public void Set(string section, string key, double value) => Set(section, key, value.ToString(CultureInfo.InvariantCulture));
 
+    /// <summary>Drop a change that isn't saved yet.</summary>
+    public void Forget(string section, string key) => changes.Remove(K(section, key));
+
+    /// <summary>
+    /// The settings new players start with: picked on the server, for about 60 FPS in its big towns with a
+    /// view of 5 cells. Only what matters for looks and speed: resolution, camera, sound and controls stay the player's own.
+    /// </summary>
+    public static readonly (string Section, string Key, string Value)[] Recommended =
+    {
+        ("Camera", "viewing distance", "40960"),
+        ("Camera", "occlusion culling", "true"),
+        ("Terrain", "distant terrain", "true"),
+        ("Terrain", "object paging", "true"),
+        ("Terrain", "object paging min size", "0.02"),
+        ("Fog", "use distant fog", "true"),
+        ("Shadows", "enable shadows", "true"),
+        ("Shadows", "actor shadows", "true"),
+        ("Shadows", "player shadows", "true"),
+        ("Shadows", "terrain shadows", "true"),
+        ("Shadows", "object shadows", "true"),
+        ("Shadows", "enable indoor shadows", "true"),
+        ("Shadows", "shadow map resolution", "1024"),
+        ("Shadows", "maximum shadow map distance", "4096"),
+        ("Shadows", "number of shadow maps", "2"),
+        ("Water", "shader", "true"),
+        ("Water", "refraction", "false"),
+        ("Water", "reflection detail", "2"),
+        ("Water", "rtt size", "512"),
+        ("Shaders", "lighting method", "legacy"),
+        ("Shaders", "force shaders", "true"),
+        ("Shaders", "force per pixel lighting", "true"),
+        ("Shaders", "clamp lighting", "false"),
+        ("Shaders", "radial fog", "true"),
+        ("Shaders", "auto use object normal maps", "true"),
+        ("Shaders", "auto use object specular maps", "true"),
+        ("Shaders", "auto use terrain normal maps", "true"),
+        ("Shaders", "auto use terrain specular maps", "true"),
+        ("Video", "antialiasing", "4"),
+        ("Video", "framerate limit", "65"),
+        ("General", "anisotropy", "16"),
+        ("Game", "actors processing range", "3584"),
+    };
+
+    public void SetRecommended()
+    {
+        foreach (var (section, key, value) in Recommended) Set(section, key, value);
+    }
+
+    /// <summary>
+    /// Gives somebody who never played the recommended settings. Call it before anything else writes settings.cfg:
+    /// once that file is there (also from OpenMW itself), its settings are the player's own and stay as they are.
+    /// </summary>
+    public static void SetUpNewPlayer(string tes3mpFolder, string? settingsPath = null)
+    {
+        try
+        {
+            if (File.Exists(settingsPath ?? UserSettingsPath)) return;
+            var cfg = new GraphicsConfig(tes3mpFolder, settingsPath);
+            cfg.SetRecommended();
+            cfg.Save();
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException) { } // the game's own defaults work too
+    }
+
     /// <summary>Write the changes into settings.cfg, keeping every other line.</summary>
     public void Save()
     {
@@ -339,8 +403,19 @@ sealed class GraphicsDialog : Form
         if (i >= 0) box.SelectedIndex = i;
     }
 
+    void ApplyRecommended()
+    {
+        foreach (var s in savers) s();   // keeps what was picked here for the other settings
+        cfg.SetRecommended();
+        foreach (var l in loaders) l();
+        UpdateEnabled();
+        status.ForeColor = Theme.Muted;
+        status.Text = "Recommended preset picked: the server's own settings for big towns. Press Save to keep it.";
+    }
+
     void ApplyPreset(int level)
     {
+        cfg.Forget("Game", "actors processing range");   // only the recommended preset changes it
         // 0 low, 1 medium, 2 high, 3 ultra
         shadows.Checked = level >= 1;
         SetCombo(shadowQuality, new[] { "1024", "1024", "2048", "4096" }[level]);
@@ -388,6 +463,9 @@ sealed class GraphicsDialog : Form
         // Top row: presets.
         grid = NewGrid();
         var presets = new List<Control>();
+        var recommended = new ThemedButton { Text = "Recommended", Width = 124, Height = 30, Margin = new Padding(0, 0, 8, 0) };
+        recommended.Click += (_, _) => ApplyRecommended();
+        presets.Add(recommended);
         string[] names = { "Low", "Medium", "High", "Ultra" };
         for (int i = 0; i < names.Length; i++)
         {

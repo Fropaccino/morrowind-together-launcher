@@ -10,7 +10,7 @@ The Windows launcher for Morrowind Together, a [TES3MP](https://github.com/TES3M
 - **Ping**: shows your connection time to the server, in green, yellow or red.
 - **Install game**: downloads TES3MP 0.8.1 and sets it up with your own copy of Morrowind. It adds [our own build](https://github.com/Fropaccino/tes3mp-occlusion) when one is offered (see below).
 - **Get mods**: opens the download page of each missing mod, then checks and unpacks the downloads.
-- **Graphics**: presets and every OpenMW setting, without editing files.
+- **Graphics**: presets and every OpenMW setting, without editing files. New players start with the Recommended preset; settings that are already there are never changed.
 - **Report a problem**: sends your text and the log of your last game to the server's staff, without IP addresses or your Windows user name.
 - **Updates**: downloads new versions from this repository's releases and checks them before installing, also when the server can't be reached.
 

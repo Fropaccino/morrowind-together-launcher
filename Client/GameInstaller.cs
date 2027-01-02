@@ -248,6 +248,7 @@ public static class GameInstaller
         report("Setting up Morrowind...", 97);
         await Task.Run(() => SetUpMorrowind(target, o.MorrowindData), ct);
 
+        GraphicsConfig.SetUpNewPlayer(target);
         if (o.Build != null) try
         {
             var cfg = new GraphicsConfig(target);

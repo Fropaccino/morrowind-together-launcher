@@ -226,6 +226,7 @@ public sealed class MainForm : Form
                 MessageBox.Show(this, "Set your TES3MP folder in Settings first.", "Morrowind Together");
                 return;
             }
+            GraphicsConfig.SetUpNewPlayer(settings.Tes3mpFolder);
             using var dlg = new GraphicsDialog(settings.Tes3mpFolder, Icon);
             if (dlg.ShowDialog(this) == DialogResult.OK) launchStatus = "Graphics saved. They apply the next time the game starts.";
         };

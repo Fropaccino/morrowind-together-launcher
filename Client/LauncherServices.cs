@@ -539,6 +539,7 @@ public static class ContentSetup
         }
         var characterWidth = SlimCharacters.Width(modSettings);
         modSettings.RemoveAll(s => s.StartsWith("Launcher|", StringComparison.OrdinalIgnoreCase)); // for the launcher, not the game
+        GraphicsConfig.SetUpNewPlayer(tes3mpFolder);
         ApplyModSettings(tes3mpFolder, modSettings);
 
         // data= lines for newly found folders, after the existing ones.
