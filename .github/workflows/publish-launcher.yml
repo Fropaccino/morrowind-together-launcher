@@ -1,0 +1,47 @@
+name: Publish launcher
+
+# Publishes a launcher that was built and tested elsewhere with release.sh, because the server's address isn't in this
+# repository. Push a branch release/v<version>: one commit on top of main that adds dist/Morrowind.Together.Launcher.exe
+# and dist/launcher.json. The release points at the commit before it, and the branch goes away afterwards.
+on:
+  push:
+    branches: ['release/v*']
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Check the files
+        id: check
+        run: |
+          set -euo pipefail
+          version=$(sed -n 's:.*<Version>\(.*\)</Version>.*:\1:p' Client/Client.csproj)
+          [ "$GITHUB_REF_NAME" = "release/v$version" ] || { echo "The branch doesn't match version $version"; exit 1; }
+          [ "$(jq -r .version dist/launcher.json)" = "$version" ] || { echo "launcher.json has another version"; exit 1; }
+          echo "$(jq -r .sha256 dist/launcher.json)  dist/Morrowind.Together.Launcher.exe" | sha256sum --check
+          extra=$(git diff --name-only HEAD^ HEAD | grep -v -x -e dist/launcher.json -e dist/Morrowind.Together.Launcher.exe || true)
+          [ -z "$extra" ] || { echo "The release commit may only add the two files"; exit 1; }
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "source=$(git rev-parse HEAD^)" >> "$GITHUB_OUTPUT"
+          git log -1 --format=%b | sed '/^Co-Authored-By:/,$d' > "$RUNNER_TEMP/notes.md"
+
+      # As a draft first: launchers must never see a release that is missing one of its files
+      - name: Publish
+        run: |
+          set -euo pipefail
+          gh release create "v$VERSION" dist/Morrowind.Together.Launcher.exe dist/launcher.json --draft \
+            --target "$SOURCE" --title "Launcher $VERSION" --notes-file "$RUNNER_TEMP/notes.md"
+          gh release edit "v$VERSION" --draft=false --latest
+          git push origin --delete "$GITHUB_REF_NAME"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.check.outputs.version }}
+          SOURCE: ${{ steps.check.outputs.source }}

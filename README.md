@@ -36,7 +36,7 @@ The Morrowind Together server only accepts the official launcher, so a build you
 
 1. Raise `<Version>` in `Client/Client.csproj` and push it.
 2. Run `./release.sh <server address> <certificate pin> [old addresses]` (the voice relay prints its pin when it starts). It builds the exe and writes `launcher.json` (version and SHA-256) to `dist/`.
-3. Make a GitHub release tagged `v<version>` with both files attached.
+3. Publish both files as release `v<version>`: push a branch `release/v<version>` with one commit on top of `main` that adds them (`git add -f dist/Morrowind.Together.Launcher.exe dist/launcher.json`), with the release notes in the commit message. The workflow "Publish launcher" checks them, makes the release and deletes the branch.
 4. Then put the same exe on the game server. The server tells launchers which SHA-256 it expects, and they download the new version from GitHub.
 
 ## Which game build players get
